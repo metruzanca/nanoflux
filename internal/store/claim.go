@@ -79,7 +79,7 @@ func (s *ClaimStore) RebuildAuthor(userID, authorID int64) (int, error) {
 	if aggregator != 0 || system != 0 {
 		return 0, nil
 	}
-	scope, args, err := s.authorScopeSQL(userID, authorID)
+	scope, args, err := s.rawAuthorSliceClause(userID, authorID)
 	if err != nil {
 		return 0, err
 	}
@@ -135,7 +135,7 @@ func (s *ClaimStore) RefreshItems(userID int64, itemIDs []int64) error {
 		return err
 	}
 	for _, authorID := range ids {
-		scope, args, err := s.authorScopeSQL(userID, authorID)
+		scope, args, err := s.rawAuthorSliceClause(userID, authorID)
 		if err != nil {
 			return err
 		}
@@ -155,36 +155,17 @@ func (s *ClaimStore) RefreshItems(userID int64, itemIDs []int64) error {
 	return nil
 }
 
-// authorScopeSQL builds an author's raw source slice: member feeds with the
-// author's rules, OR the author's views. It deliberately does not apply an
-// aggregator's claim subtraction; claims are the raw slice.
-func (s *ClaimStore) authorScopeSQL(userID, authorID int64) (string, []any, error) {
-	parts := []string{
-		`EXISTS (
-			SELECT 1 FROM item_feeds mf
-			JOIN author_feeds af ON af.feed_id = mf.feed_id
-			WHERE mf.item_id = i.id AND af.author_id = ? AND (` + authorRulesVisibleSQL("i.id", "af.author_id") + `)
-		)`,
-	}
-	args := []any{authorID}
-	var tz string
-	if err := s.db.QueryRowContext(context.Background(),
-		`SELECT COALESCE(timezone, '') FROM users WHERE id = ?`, userID).Scan(&tz); err != nil {
-		return "", nil, err
-	}
-	views, err := s.views.FiltersForAuthor(userID, authorID, tz)
+// rawAuthorSliceClause builds an author's raw slice predicate: member feeds
+// with the author's rules, OR the author's views, without the aggregator claim
+// subtraction. Claims are the raw slice.
+func (s *ClaimStore) rawAuthorSliceClause(userID, authorID int64) (string, []any, error) {
+	sl, err := loadAuthorSlice(s.db, s.views, userID, authorID)
 	if err != nil {
 		return "", nil, err
 	}
-	for _, v := range views {
-		clause, viewArgs := viewFilterClause("i.id", "COALESCE(i.published_at, i.fetched_at)", v)
-		if clause == "" {
-			continue
-		}
-		parts = append(parts, "("+clause+")")
-		args = append(args, viewArgs...)
-	}
-	return "(" + strings.Join(parts, " OR ") + ")", args, nil
+	sl.UnclaimedOnly = false
+	clause, args := authorSliceClause("i.id", "COALESCE(i.published_at, i.fetched_at)", sl)
+	return clause, args, nil
 }
 
 // EnsureBackfilled rebuilds claims once for a user when the derived table has

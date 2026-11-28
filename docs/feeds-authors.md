@@ -155,8 +155,10 @@ parallel implementation.
   `ItemFilter.Library`, because the library shows a feed's full item set.
   An author scope (`AuthorID != 0` or `Views`) reads raw `items` and applies
   `authorScopeClauseWith`, including the aggregator claim subtraction
-  (`UnclaimedOnly`). A collection scope uses `collectionScopeClause`, which
-  applies each member author's rules. `authorRulesVisibleSQL` is the per-author
+  (`UnclaimedOnly`). That function is the pure form of `authorSliceClause`; the
+  slice itself (member feeds plus views) is assembled by `loadAuthorSlice`, so
+  background work never builds the two source kinds on its own. A collection
+  scope uses `collectionScopeClause`, which applies each member author's rules. `authorRulesVisibleSQL` is the per-author
   form of the rule expression; `TestAuthorRulesVisibleSQLMatchesView` guards the
   duplication.
   `visible_items` is `SELECT i.*`, so a future migration that adds an `items`

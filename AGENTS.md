@@ -80,9 +80,11 @@ This file holds rules and traps only. How a feature works belongs in `docs/`.
   Guard every new author-scoped query the same way.
 - The rules and views of the author a page belongs to apply, not the rules of
   the author who owns the feed an item came from.
-- Scope predicates go through the shared builders (`authorScopeClause`,
-  `authorScopeClauseWith`, `collectionScopeClause`, `viewFilterClause`,
-  `authorRulesVisibleSQL`). Do not hand-write a scope predicate.
+- Scope predicates go through the shared builders. `authorSliceClause` (fed by
+  `loadAuthorSlice`) is the one composition of member feeds plus views;
+  `authorScopeClauseWith` is its pure form for callers that already compiled
+  the views. `collectionScopeClause`, `viewFilterClause` and
+  `authorRulesVisibleSQL` complete the set. Do not hand-write a scope predicate.
 - The `/authors` and `/collections` index counts are **TTL-only** caches. Do not
   add invalidation hooks; the accepted staleness is deliberate. Tests that
   mutate items and re-render those pages must expire the caches.

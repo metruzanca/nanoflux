@@ -946,56 +946,25 @@ func appendItemFilterPredicates(b *strings.Builder, args *[]any, f ItemFilter) {
 	appendTimeGroups(b, args, "COALESCE(i.published_at, i.fetched_at)", f.TimeGroups)
 }
 
-// authorScopeClause builds the OR of an author's owned feeds and any saved views
-// assigned to that author. itemID is the item-id expression of the caller's
-// query; timeExpr is its item-time expression. The owned-feed branch applies the
-// scoped author's rules to items reached through feed membership, not the rules
-// of the author who owns the item's feed: a cross-feed post can be owned by
-// another author while still being part of this author's feed. A view branch
-// applies the rules of the author the view is assigned to (see viewFilterClause).
+// authorScopeClause is the slice predicate for a caller that already compiled
+// the author's views and does not need the aggregator rule.
 func authorScopeClause(itemID, timeExpr string, authorID int64, views []ViewFilter) (string, []any) {
 	return authorScopeClauseWith(itemID, timeExpr, authorID, views, false)
 }
 
-// authorScopeClauseWith is authorScopeClause with the aggregator display rule:
-// an aggregator hides every item claimed by another author. The claim
-// subtraction is page-local; global and collection reads do not pass it.
+// authorScopeClauseWith is the pure form of the author slice predicate for page
+// and filter callers that already hold the compiled views. Background work
+// loads the slice with loadAuthorSlice and calls authorSliceClause instead.
+//
+// unclaimedOnly adds the aggregator display rule: an aggregator hides every
+// item claimed by another author. The subtraction is page-local; global and
+// collection reads do not pass it.
 func authorScopeClauseWith(itemID, timeExpr string, authorID int64, views []ViewFilter, unclaimedOnly bool) (string, []any) {
-	var branches []string
-	var args []any
-	if authorID != 0 {
-		branch := "EXISTS (SELECT 1 FROM item_feeds mf JOIN author_feeds af ON af.feed_id = mf.feed_id WHERE mf.item_id = " + itemID + " AND af.author_id = ? AND (" + authorRulesVisibleSQL(itemID, "af.author_id") + "))"
-		branches = append(branches, branch)
-		args = append(args, authorID)
-	}
-	for _, v := range views {
-		clause, viewArgs := viewFilterClause(itemID, timeExpr, v)
-		if clause == "" {
-			clause = "1=1"
-		}
-		branches = append(branches, "("+clause+")")
-		args = append(args, viewArgs...)
-	}
-	if len(branches) == 0 {
-		return "", nil
-	}
-	clause := "(" + strings.Join(branches, " OR ") + ")"
-	if unclaimedOnly {
-		self := authorID
-		if self == 0 {
-			for _, v := range views {
-				if v.AuthorID != 0 {
-					self = v.AuthorID
-					break
-				}
-			}
-		}
-		if self != 0 {
-			clause += " AND NOT EXISTS (SELECT 1 FROM item_claims ic WHERE ic.item_id = " + itemID + " AND ic.author_id <> ?)"
-			args = append(args, self)
-		}
-	}
-	return clause, args
+	return authorSliceClause(itemID, timeExpr, AuthorSlice{
+		AuthorID:      authorID,
+		Views:         views,
+		UnclaimedOnly: unclaimedOnly,
+	})
 }
 
 // collectionScopeClause builds the OR of a collection's member authors' member
@@ -2049,28 +2018,11 @@ func (s *ItemStore) markAuthorRangeRead(userID, authorID, itemID int64, newer bo
 		}
 		return err
 	}
-	var tz string
-	if err := s.db.QueryRowContext(ctx,
-		`SELECT COALESCE(timezone, '') FROM users WHERE id = ?`, userID).Scan(&tz); err != nil {
+	sl, err := loadAuthorSlice(s.db, s.views, userID, authorID)
+	if err != nil {
 		return err
 	}
-	var aggregator bool
-	if err := s.db.QueryRowContext(ctx,
-		`SELECT is_aggregator FROM authors WHERE id = ? AND user_id = ?`, authorID, userID).Scan(&aggregator); err != nil {
-		if err == sql.ErrNoRows {
-			return ErrNotFound
-		}
-		return err
-	}
-	var views []ViewFilter
-	if s.views != nil {
-		var err error
-		views, err = s.views.FiltersForAuthor(userID, authorID, tz)
-		if err != nil {
-			return err
-		}
-	}
-	scope, scopeArgs := authorScopeClauseWith("i.id", "COALESCE(i.published_at, i.fetched_at)", authorID, views, aggregator)
+	scope, scopeArgs := authorSliceClause("i.id", "COALESCE(i.published_at, i.fetched_at)", sl)
 	if scope == "" {
 		return nil
 	}
@@ -2089,7 +2041,7 @@ func (s *ItemStore) markAuthorRangeRead(userID, authorID, itemID int64, newer bo
 	args := []any{ns(db.Now()), userID, userID}
 	args = append(args, scopeArgs...)
 	args = append(args, itemTime, itemID)
-	_, err := s.db.ExecContext(ctx, q, args...)
+	_, err = s.db.ExecContext(ctx, q, args...)
 	return err
 }
 
@@ -2355,7 +2307,7 @@ func (s *ItemStore) MarkAutoReadForAuthor(userID, authorID int64) (int64, error)
 func (s *ItemStore) markAutoRead(userID, authorID int64) (int64, error) {
 	ctx := context.Background()
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT a.id, COALESCE(a.auto_read_after_days, u.auto_read_after_days), a.is_aggregator
+		SELECT a.id, COALESCE(a.auto_read_after_days, u.auto_read_after_days)
 		FROM authors a
 		JOIN users u ON u.id = a.user_id
 		WHERE a.user_id = ? AND a.is_system = 0
@@ -2366,15 +2318,14 @@ func (s *ItemStore) markAutoRead(userID, authorID int64) (int64, error) {
 		return 0, err
 	}
 	type target struct {
-		id         int64
-		days       int
-		aggregator bool
+		id   int64
+		days int
 	}
 	var targets []target
 	for rows.Next() {
 		var t target
 		var days int64
-		if err := rows.Scan(&t.id, &days, &t.aggregator); err != nil {
+		if err := rows.Scan(&t.id, &days); err != nil {
 			rows.Close()
 			return 0, err
 		}
@@ -2389,7 +2340,7 @@ func (s *ItemStore) markAutoRead(userID, authorID int64) (int64, error) {
 
 	var total int64
 	for _, t := range targets {
-		n, err := s.markAutoReadAuthor(userID, t.id, t.days, t.aggregator)
+		n, err := s.markAutoReadAuthor(userID, t.id, t.days)
 		if err != nil {
 			return total, err
 		}
@@ -2410,23 +2361,14 @@ func (s *ItemStore) markAutoRead(userID, authorID int64) (int64, error) {
 // markAutoReadAuthor sweeps one author's displayed slice: its member feeds with
 // the author's rules applied, plus (for a claiming author) its claimed items.
 // An aggregator additionally excludes every claimed item, matching its page.
-func (s *ItemStore) markAutoReadAuthor(userID, authorID int64, days int, aggregator bool) (int64, error) {
-	// Use the same scope builder as the author page, so views and the
+func (s *ItemStore) markAutoReadAuthor(userID, authorID int64, days int) (int64, error) {
+	// Use the same slice builder as the author page, so views and the
 	// aggregator claim subtraction behave identically.
-	var tz string
-	if err := s.db.QueryRowContext(context.Background(),
-		`SELECT COALESCE(timezone, '') FROM users WHERE id = ?`, userID).Scan(&tz); err != nil {
+	sl, err := loadAuthorSlice(s.db, s.views, userID, authorID)
+	if err != nil {
 		return 0, err
 	}
-	var views []ViewFilter
-	if s.views != nil {
-		var err error
-		views, err = s.views.FiltersForAuthor(userID, authorID, tz)
-		if err != nil {
-			return 0, err
-		}
-	}
-	scope, scopeArgs := authorScopeClauseWith("i.id", "COALESCE(i.published_at, i.fetched_at)", authorID, views, aggregator)
+	scope, scopeArgs := authorSliceClause("i.id", "COALESCE(i.published_at, i.fetched_at)", sl)
 	if scope == "" {
 		return 0, nil
 	}
