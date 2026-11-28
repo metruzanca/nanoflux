@@ -665,27 +665,32 @@ another author survive. Existing orphan feeds are left alone.
 
 ## Author index unread counts are cached
 
-`/authors` is allowed to show approximate unread numbers: computing them costs a
-pass over the user's items plus a scoped query per view-bearing author.
+`/authors` is allowed to show approximate unread numbers. The count path uses
+the derived `item_claims` table, not one scoped query per view-bearing author.
 
 - `httpapi.authorUnreadCache` (`internal/httpapi/authorcounts.go`) memoizes the
-  per-author unread map per user for `authorUnreadTTL` (60s), with the merged
-  view-scope overrides already applied. Like `navCountsCache` it is **TTL-only**:
-  there are no invalidation hooks on read toggles, mark-all, feed deletes or view
-  edits. The accepted staleness is the point; do not add them.
+  per-author unread map per user for `authorUnreadTTL` (60s). Like
+  `navCountsCache` it is **TTL-only**: there are no invalidation hooks on read
+  toggles, mark-all, feed deletes or view edits. The accepted staleness is the
+  point; do not add them.
 - The entry stores the timezone it was computed under, because a saved view may
   carry a time filter.
 - `authorRows` keeps the structural fields live (`ListAuthorsWithFeedCount`,
-  `savedViewsByAuthor`), so feed counts, view counts, avatars and the taste
+  `savedViewCountsByAuthor`), so feed counts, view counts, avatars and the taste
   signal never lag. Only `Unread` comes from the cache.
 - `computeAuthorUnread` reuses the per-author map the nav-count middleware just
   computed (`navCountsCache.byAuthor`) instead of running
   `UnreadCountsByAuthor` twice in one request. It **clones** that map before
-  merging view scopes; writing into it would corrupt the nav badge, which uses
+  merging counts; writing into it would corrupt the nav badge, which uses
   `len(map)`.
-- `savedViewsByAuthor` / `viewFiltersFromViews` load the feed title map once and
-  pass it to `savedViewFiltersWithTitles`, so validating several views costs one
-  feed query instead of one per view.
+- It then overrides every claiming author with `UnreadCountsByClaims`, a grouped
+  count over `item_claims`. A claim already covers the author's member feeds,
+  rules and views, so the index no longer evaluates each saved view per request.
+  Aggregators have no claims and keep their member-feed count. This is why
+  `item_claims` must stay current.
+- `savedViewCountsByAuthor` only validates views and counts them per author. It
+  loads the feed title and author name maps once; it does not compile item
+  predicates.
 - Tests that mutate items and re-render `/authors` must expire both caches
   (`s.authorUnread.ttl = 0; s.navCounts.ttl = 0`).
 

@@ -656,31 +656,27 @@ func (s *Server) storeViewFilterFor(v store.SavedView, filters listFilters, tz s
 	}
 }
 
-// savedViewsByAuthor returns the usable view predicates and the total assigned
-// view count per author, from one read of the user's views.
-func (s *Server) savedViewsByAuthor(userID int64, tz string) (map[int64][]store.ViewFilter, map[int64]int) {
+// savedViewCountsByAuthor counts the usable views assigned to each author for
+// the author index. It validates each view's feed/author values but skips
+// compiling the item predicate: the index only needs the count, while the
+// author's unread count comes from the derived item_claims table.
+func (s *Server) savedViewCountsByAuthor(userID int64) map[int64]int {
 	views, _ := s.store.SavedViews.List(userID)
-	filters := make(map[int64][]store.ViewFilter)
-	counts := make(map[int64]int)
 	if len(views) == 0 {
-		return filters, counts
+		return nil
 	}
-	// One feed list for every view, not one per view: validation only needs it
-	// to drop stale feed ids and label the surviving rows.
 	titles := s.savedViewFeedTitles(userID)
 	names := s.savedViewAuthorNames(userID)
+	counts := make(map[int64]int)
 	for _, v := range views {
 		if v.AuthorID <= 0 {
 			continue
 		}
-		rows := savedViewFiltersWithTitles(filtersFromParams(v.Filters), titles, names)
-		if len(rows) == 0 {
-			continue
+		if len(savedViewFiltersWithTitles(filtersFromParams(v.Filters), titles, names)) > 0 {
+			counts[v.AuthorID]++
 		}
-		counts[v.AuthorID]++
-		filters[v.AuthorID] = append(filters[v.AuthorID], s.storeViewFilterFor(v, rows, tz))
 	}
-	return filters, counts
+	return counts
 }
 
 // authorStoreViewFilters returns the usable view predicates assigned to an

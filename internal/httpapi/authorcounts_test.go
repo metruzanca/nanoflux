@@ -93,6 +93,11 @@ func TestAuthorUnreadViewScopeDoesNotLeakIntoNavCache(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	// The author index reads the derived claim count, so a view created through
+	// the store directly must refresh claims the way the HTTP handler does.
+	if _, err := s.store.Claims.RebuildAuthor(u.ID, scoped.ID); err != nil {
+		t.Fatal(err)
+	}
 
 	// Populate the nav map first, the way the middleware does per request.
 	if c := s.cachedNavCounts(u.ID); c.AuthorsWithUnread != 2 {

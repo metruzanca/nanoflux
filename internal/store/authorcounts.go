@@ -5,14 +5,6 @@ import (
 	"strings"
 )
 
-// AuthorScope is one author page's count scope: the author's feeds plus any
-// saved views assigned to them. It mirrors ItemFilter{AuthorID, Views}.
-type AuthorScope struct {
-	AuthorID      int64
-	Views         []ViewFilter
-	UnclaimedOnly bool
-}
-
 // UnreadCountsByAuthor returns unread item counts keyed by the author who
 // selects the feed. It applies each author's rules and the aggregator claim
 // subtraction, and covers view-bearing authors through
@@ -32,6 +24,35 @@ func (s *ItemStore) UnreadCountsByAuthor(userID int64) (map[int64]int, error) {
 		    OR NOT EXISTS (SELECT 1 FROM item_claims ic WHERE ic.item_id = i.id AND ic.author_id <> af.author_id)
 		  )
 		GROUP BY af.author_id`, userID)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var authorID int64
+		var n int
+		if err := rows.Scan(&authorID, &n); err != nil {
+			return out, err
+		}
+		out[authorID] = n
+	}
+	return out, rows.Err()
+}
+
+// UnreadCountsByClaims returns unread counts keyed by claiming author from the
+// derived item_claims table. A claiming author's claims already cover its full
+// page scope (member feeds with rules plus views), so this replaces the old
+// per-author UNION ALL view-scope query on the author index. Aggregators have no
+// claims and keep their member-feed count from UnreadCountsByAuthor.
+func (s *ItemStore) UnreadCountsByClaims(userID int64) (map[int64]int, error) {
+	out := make(map[int64]int)
+	rows, err := s.db.QueryContext(context.Background(), `
+		SELECT ic.author_id, COUNT(*)
+		FROM item_claims ic
+		JOIN items i ON i.id = ic.item_id
+		JOIN authors a ON a.id = ic.author_id
+		WHERE a.user_id = ? AND i.read = 0
+		GROUP BY ic.author_id`, userID)
 	if err != nil {
 		return out, err
 	}
@@ -78,49 +99,6 @@ func (s *ItemStore) UnreadCountsByFeedScope(userID, authorID int64, views []View
 			return out, err
 		}
 		out[feedID] = n
-	}
-	return out, rows.Err()
-}
-
-// UnreadCountsByAuthorScope returns unread counts for author pages that also
-// carry assigned views. The author's own feeds and each view are ORed, matching
-// CountFiltered with AuthorID+Views. All scopes run in one UNION ALL query, so
-// the cost does not grow with the number of view-bearing authors.
-func (s *ItemStore) UnreadCountsByAuthorScope(userID int64, scopes []AuthorScope) (map[int64]int, error) {
-	out := make(map[int64]int, len(scopes))
-	if len(scopes) == 0 {
-		return out, nil
-	}
-	var b strings.Builder
-	args := make([]any, 0, len(scopes)*4)
-	for i, sc := range scopes {
-		if i > 0 {
-			b.WriteString(" UNION ALL ")
-		}
-		b.WriteString(`SELECT ? AS author_id, COUNT(*) AS unread
-			FROM items i JOIN feeds f ON f.id = i.feed_id
-			WHERE i.user_id = ? AND i.read = 0 AND `)
-		args = append(args, sc.AuthorID, userID)
-		clause, clauseArgs := authorScopeClauseWith("i.id", "COALESCE(i.published_at, i.fetched_at)", sc.AuthorID, sc.Views, sc.UnclaimedOnly)
-		if clause == "" {
-			b.WriteString("1=0")
-		} else {
-			b.WriteString(clause)
-		}
-		args = append(args, clauseArgs...)
-	}
-	rows, err := s.db.QueryContext(context.Background(), b.String(), args...)
-	if err != nil {
-		return out, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var authorID int64
-		var n int
-		if err := rows.Scan(&authorID, &n); err != nil {
-			return out, err
-		}
-		out[authorID] = n
 	}
 	return out, rows.Err()
 }

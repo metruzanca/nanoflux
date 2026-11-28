@@ -124,18 +124,14 @@ func BenchmarkUnreadCountsByAuthor(b *testing.B) {
 	}
 }
 
-func BenchmarkUnreadCountsByAuthorScope(b *testing.B) {
-	s, userID, authorIDs := benchmarkStore(b, 20, 1000)
-	scopes := make([]AuthorScope, 0, 3)
-	for i := 0; i < 3; i++ {
-		scopes = append(scopes, AuthorScope{
-			AuthorID: authorIDs[i],
-			Views:    []ViewFilter{{AuthorID: authorIDs[i], TagGroups: []TagGroup{{Tags: []string{"bench"}}}}},
-		})
+func BenchmarkUnreadCountsByClaims(b *testing.B) {
+	s, userID, _ := benchmarkStore(b, 20, 1000)
+	if _, err := s.Claims.RebuildAll(userID); err != nil {
+		b.Fatal(err)
 	}
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, err := s.Items.UnreadCountsByAuthorScope(userID, scopes); err != nil {
+		if _, err := s.Items.UnreadCountsByClaims(userID); err != nil {
 			b.Fatal(err)
 		}
 	}

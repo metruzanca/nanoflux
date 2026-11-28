@@ -52,6 +52,8 @@ The two scopes answer different questions:
 - A claim is built from the author's member feeds (with rules) plus its views.
 - Rebuilt on ingest, view save, rule save, membership change, and the
   aggregator toggle. `nanoflux claims rebuild` repairs it.
+- The author index counts a claiming author from `item_claims` and an aggregator
+  from its member-feed count. It does not evaluate every saved view per request.
 
 Backfill in schemaV71: every existing author starts as an aggregator, then any
 author with at least one view becomes a claimer. Filter rules are deliberately
