@@ -579,6 +579,44 @@ minimum is a floor from `NF_POLL_MIN_INTERVAL`; a plugin's floor wins over it fo
 its own feeds. The floor and the host spacing are independent: the floor limits
 one feed, the spacing limits a whole registrable host, and both apply.
 
+## Rules the code must keep
+
+These are the traps behind the mechanics above.
+
+- `ListFeedsDue` gates `next_poll_at` independently of `poll_interval_sec`. Do
+  not recombine the two conditions with `AND`.
+- The per-feed floor is composed once: `feedFloorSec` is the floor for every
+  feed, and `adaptiveFloorSec` is `max(adaptiveFloor (900), feedFloorSec)`, used
+  by `adaptiveInterval`. Do not hardcode 900 again.
+- `poller.SetMinPollInterval` receives the composed resolver.
+  `httpapi.Server.pollFloorSec` composes the same values for create and edit, so
+  every create path uses `defaultPollIntervalSec` and `applyFeedForm` uses
+  `clampPollIntervalSec`. The feed form's minimum and the admin card read the
+  same floor.
+- `poller.scheduleNextPoll` runs on every successful poll, `304` included, and
+  writes the plan into `feeds.next_poll_at`. Its constants are `scheduleBuffer`,
+  `scheduleJitter`, `scheduleMinSamples` and `scheduleMinStrength` in
+  `internal/poller/interval.go`. The target is
+  `min(next occurrence, last_polled + poll_interval_sec)`, clamped up to
+  `last_polled + poll floor` and jittered by `feedID mod scheduleJitter` so
+  feeds that share an hour do not all fetch at once.
+- `feedRow.Cooling()` and the `feedRefresh` handler must not treat a scheduled
+  deadline as a backoff. `FeedStore.EarliestNextPollAt` seeds the wake so a
+  planned fetch is hit near its target.
+- `poller.pollDue` keeps `poller.queues`, a FIFO per host. `reconcileQueues`
+  drops entries that are no longer due. `pollGroup` and `hostSpacing` stop a
+  host after one fetch, and `minWake` floors the wake. Keep the last queued feed
+  from being delayed.
+- `feedparse` returns a typed `RateLimitError` for 429 and for 503 with a hint,
+  deriving the window from `Retry-After` / `x-ratelimit-reset`.
+- `buildAdminPoll` measures demand and behind-ness at
+  `max(poll_interval_sec, floor)` and keeps failing and cooling feeds out of the
+  backlog. Failures are classified from the stored text with
+  `ClassifyFailureText`, because the typed error is not persisted.
+- The poller and the plugin host share one cooldown (`hostCooler` in the poller,
+  `plugin.Cooldown` wired in `cmd/server/main.go`). `Host.Do` is paced by the
+  learned window but never by `hostSpacing`.
+
 ## Where this lives in the code
 
 | Concern | File |
