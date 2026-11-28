@@ -24,12 +24,18 @@ SELECT c.id, c.user_id, c.name, c.created_at,
           JOIN item_feeds mf2 ON mf2.item_id = i.id
           JOIN author_feeds af2 ON af2.feed_id = mf2.feed_id
           JOIN collection_authors ca2 ON ca2.author_id = af2.author_id
-         WHERE ca2.collection_id = c.id AND i.read = 0) AS unread_count,
+          JOIN authors a2 ON a2.id = af2.author_id
+         WHERE ca2.collection_id = c.id AND i.read = 0
+           AND (a2.is_aggregator = 0 OR NOT EXISTS (
+                 SELECT 1 FROM item_claims ic WHERE ic.item_id = i.id AND ic.author_id <> af2.author_id))) AS unread_count,
        (SELECT COUNT(DISTINCT i.id) FROM visible_items i
           JOIN item_feeds mf2 ON mf2.item_id = i.id
           JOIN author_feeds af2 ON af2.feed_id = mf2.feed_id
           JOIN collection_authors ca2 ON ca2.author_id = af2.author_id
-         WHERE ca2.collection_id = c.id AND i.read = 1) AS read_count
+          JOIN authors a2 ON a2.id = af2.author_id
+         WHERE ca2.collection_id = c.id AND i.read = 1
+           AND (a2.is_aggregator = 0 OR NOT EXISTS (
+                 SELECT 1 FROM item_claims ic WHERE ic.item_id = i.id AND ic.author_id <> af2.author_id))) AS read_count
 FROM collections c
 LEFT JOIN collection_authors ca ON ca.collection_id = c.id
 WHERE c.user_id = ?

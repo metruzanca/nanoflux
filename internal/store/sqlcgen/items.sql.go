@@ -227,7 +227,10 @@ WHERE i.user_id = ?1 AND i.read = 1
     JOIN feeds f ON f.id = mf.feed_id
     JOIN author_feeds af ON af.feed_id = mf.feed_id
     JOIN collection_authors ca ON ca.author_id = af.author_id
-    WHERE ca.collection_id = ?2)
+    JOIN authors a ON a.id = af.author_id
+    WHERE ca.collection_id = ?2
+      AND (a.is_aggregator = 0 OR NOT EXISTS (
+            SELECT 1 FROM item_claims ic WHERE ic.item_id = mf.item_id AND ic.author_id <> af.author_id)))
 `
 
 type CountReadItemsByCollectionParams struct {
@@ -294,7 +297,10 @@ WHERE i.user_id = ?1 AND i.read = 0
     JOIN feeds f ON f.id = mf.feed_id
     JOIN author_feeds af ON af.feed_id = mf.feed_id
     JOIN collection_authors ca ON ca.author_id = af.author_id
-    WHERE ca.collection_id = ?2)
+    JOIN authors a ON a.id = af.author_id
+    WHERE ca.collection_id = ?2
+      AND (a.is_aggregator = 0 OR NOT EXISTS (
+            SELECT 1 FROM item_claims ic WHERE ic.item_id = mf.item_id AND ic.author_id <> af.author_id)))
 `
 
 type CountUnreadItemsByCollectionParams struct {
@@ -850,7 +856,10 @@ JOIN item_feeds mf ON mf.item_id = ic.item_id
 JOIN feeds f ON f.id = mf.feed_id
 JOIN author_feeds af2 ON af2.feed_id = mf.feed_id
 JOIN collection_authors ca ON ca.author_id = af2.author_id
+JOIN authors a ON a.id = af2.author_id
 WHERE ca.collection_id = ?1
+  AND (a.is_aggregator = 0 OR NOT EXISTS (
+        SELECT 1 FROM item_claims cl WHERE cl.item_id = ic.item_id AND cl.author_id <> af2.author_id))
   AND EXISTS (SELECT 1 FROM collections c WHERE c.id = ?1 AND c.user_id = ?2)
 GROUP BY ic.category
 ORDER BY item_count DESC, ic.category ASC
@@ -1270,7 +1279,10 @@ WHERE i.user_id = ?1
         SELECT 1 FROM item_feeds mf
         JOIN author_feeds af ON af.feed_id = mf.feed_id
         JOIN collection_authors ca ON ca.author_id = af.author_id
-        WHERE mf.item_id = i.id AND ca.collection_id = CAST(?4 AS INTEGER)))
+        JOIN authors a ON a.id = af.author_id
+        WHERE mf.item_id = i.id AND ca.collection_id = CAST(?4 AS INTEGER)
+          AND (a.is_aggregator = 0 OR NOT EXISTS (
+                SELECT 1 FROM item_claims ic WHERE ic.item_id = i.id AND ic.author_id <> af.author_id))))
   AND (CAST(?5 AS INTEGER) = 0 OR i.read = 0)
   AND (CAST(?6 AS INTEGER) = 0 OR i.read = 1)
   AND (CAST(?7 AS INTEGER) = 0 OR i.favorite = 1)
@@ -1405,7 +1417,10 @@ WHERE i.user_id = ?1
         SELECT 1 FROM item_feeds mf
         JOIN author_feeds af ON af.feed_id = mf.feed_id
         JOIN collection_authors ca ON ca.author_id = af.author_id
-        WHERE mf.item_id = i.id AND ca.collection_id = CAST(?4 AS INTEGER)))
+        JOIN authors a ON a.id = af.author_id
+        WHERE mf.item_id = i.id AND ca.collection_id = CAST(?4 AS INTEGER)
+          AND (a.is_aggregator = 0 OR NOT EXISTS (
+                SELECT 1 FROM item_claims ic WHERE ic.item_id = i.id AND ic.author_id <> af.author_id))))
   AND (CAST(?5 AS INTEGER) = 0 OR i.read = 0)
   AND (CAST(?6 AS INTEGER) = 0 OR i.read = 1)
   AND (CAST(?7 AS INTEGER) = 0 OR i.favorite = 1)
@@ -1542,7 +1557,10 @@ WHERE i.user_id = ?1
         SELECT 1 FROM item_feeds mf
         JOIN author_feeds af ON af.feed_id = mf.feed_id
         JOIN collection_authors ca ON ca.author_id = af.author_id
-        WHERE mf.item_id = i.id AND ca.collection_id = CAST(?4 AS INTEGER)))
+        JOIN authors a ON a.id = af.author_id
+        WHERE mf.item_id = i.id AND ca.collection_id = CAST(?4 AS INTEGER)
+          AND (a.is_aggregator = 0 OR NOT EXISTS (
+                SELECT 1 FROM item_claims ic WHERE ic.item_id = i.id AND ic.author_id <> af.author_id))))
   AND (CAST(?5 AS INTEGER) = 0 OR i.read = 0)
   AND (CAST(?6 AS INTEGER) = 0 OR i.read = 1)
   AND (CAST(?7 AS INTEGER) = 0 OR i.favorite = 1)

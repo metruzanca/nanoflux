@@ -15,8 +15,9 @@ type CollectionCounts struct {
 // CountsByAuthor returns unread and read counts keyed by collection, over each
 // collection's member authors' owned feeds only. It is one grouped scan for the
 // whole collections index. It reads visible_items, so the author allow/block
-// rules apply exactly as they do in the lists. View-bearing collections get
-// exact scopes from CountsByScope on top.
+// rules apply exactly as they do in the lists. An aggregator member contributes
+// only its unclaimed items, matching its page and the collection list.
+// View-bearing collections get exact scopes from CountsByScope on top.
 func (s *CollectionStore) CountsByAuthor(userID int64) (map[int64]CollectionCounts, error) {
 	out := make(map[int64]CollectionCounts)
 	rows, err := s.db.QueryContext(context.Background(), `
@@ -28,7 +29,10 @@ func (s *CollectionStore) CountsByAuthor(userID int64) (map[int64]CollectionCoun
 		JOIN item_feeds mf ON mf.item_id = i.id
 		JOIN author_feeds af ON af.feed_id = mf.feed_id
 		JOIN collection_authors ca ON ca.author_id = af.author_id
+		JOIN authors a ON a.id = af.author_id
 		WHERE i.user_id = ? AND `+authorRulesVisibleSQL("i.id", "af.author_id")+`
+		  AND (a.is_aggregator = 0 OR NOT EXISTS (
+		        SELECT 1 FROM item_claims ic WHERE ic.item_id = i.id AND ic.author_id <> af.author_id))
 		GROUP BY ca.collection_id`, userID)
 	if err != nil {
 		return out, err

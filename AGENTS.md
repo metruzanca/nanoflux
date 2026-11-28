@@ -88,6 +88,14 @@ This file holds rules and traps only. How a feature works belongs in `docs/`.
 - The `/authors` and `/collections` index counts are **TTL-only** caches. Do not
   add invalidation hooks; the accepted staleness is deliberate. Tests that
   mutate items and re-render those pages must expire the caches.
+- A collection shows only what its member authors' own pages show. An aggregator
+  member contributes its unclaimed items and hides items claimed by another
+  author, so the collection scope subtracts claims per member author. That rule
+  is implemented twice: in `collectionScopeClause` (the dynamic list, counts and
+  filters) and in the fixed-shape generated queries (`ListItems*`,
+  `Count*ByCollection`, `ListCategoriesForCollection`,
+  `ListCollectionsWithCounts`). Change both together;
+  `TestCollectionAggregatorHidesClaimedItems` exercises both paths.
 
 ### Tags and filters
 

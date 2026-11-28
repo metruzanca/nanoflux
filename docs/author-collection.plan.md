@@ -48,7 +48,8 @@ The two scopes answer different questions:
 - `authors.is_aggregator = 0` (the default for new authors) means the author
   claims its items.
 - `is_aggregator = 1` means the author does not claim, and its page hides items
-  claimed by other authors.
+  claimed by other authors. Collections apply the same rule per member author,
+  so a collection shows only what its member authors' own pages show.
 - A claim is built from the author's member feeds (with rules) plus its views.
 - Rebuilt on ingest, view save, rule save, membership change, and the
   aggregator toggle. `nanoflux claims rebuild` repairs it.
@@ -124,7 +125,5 @@ reuses an existing author by name and attaches existing feeds.
 - Folding `saved_views` into a unified author-source table. The read path is
   already source-shaped (member feeds plus views), so this is a data/UI
   migration, not a read-path rewrite.
-- Applying an aggregator's unclaimed-only rule inside collections. It is an
-  author-page display rule today.
 - Removing existing orphan feeds. They stay in `/feeds` by choice and are
   excluded from the inbox.

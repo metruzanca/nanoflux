@@ -967,16 +967,23 @@ func authorScopeClauseWith(itemID, timeExpr string, authorID int64, views []View
 	})
 }
 
-// collectionScopeClause builds the OR of a collection's member authors' member
-// feeds and the views those authors carry. Each member-feed branch applies that
-// member author's rules, so an item appears when any member author's slice
-// includes it. itemID is the item-id expression of the caller's query; timeExpr
-// is its item-time expression.
+// collectionScopeClause builds the OR of a collection's member authors' slices:
+// each member author's member feeds plus that author's views, with the author's
+// rules applied. Each member author contributes only what its own page shows, so
+// an aggregator's branch subtracts items claimed by another author. itemID is
+// the item-id expression of the caller's query; timeExpr is its item-time
+// expression.
 func collectionScopeClause(itemID, timeExpr string, collectionID int64, views []ViewFilter) (string, []any) {
 	var branches []string
 	var args []any
 	if collectionID != 0 {
-		branch := "EXISTS (SELECT 1 FROM item_feeds mf JOIN author_feeds af ON af.feed_id = mf.feed_id JOIN collection_authors ca ON ca.author_id = af.author_id WHERE mf.item_id = " + itemID + " AND ca.collection_id = ? AND (" + authorRulesVisibleSQL(itemID, "af.author_id") + "))"
+		branch := "EXISTS (SELECT 1 FROM item_feeds mf" +
+			" JOIN author_feeds af ON af.feed_id = mf.feed_id" +
+			" JOIN collection_authors ca ON ca.author_id = af.author_id" +
+			" JOIN authors a ON a.id = af.author_id" +
+			" WHERE mf.item_id = " + itemID + " AND ca.collection_id = ?" +
+			" AND (" + authorRulesVisibleSQL(itemID, "af.author_id") + ")" +
+			" AND (a.is_aggregator = 0 OR NOT EXISTS (SELECT 1 FROM item_claims ic WHERE ic.item_id = " + itemID + " AND ic.author_id <> af.author_id)))"
 		branches = append(branches, branch)
 		args = append(args, collectionID)
 	}
@@ -985,6 +992,11 @@ func collectionScopeClause(itemID, timeExpr string, collectionID int64, views []
 		if clause == "" {
 			clause = "1=1"
 		}
+		// A view assigned to an aggregator is part of that author's page, so it
+		// hides items claimed by another author, like the author's feed branch.
+		clause = "(" + clause + ") AND (NOT EXISTS (SELECT 1 FROM authors va WHERE va.id = ? AND va.is_aggregator = 1)" +
+			" OR NOT EXISTS (SELECT 1 FROM item_claims ic WHERE ic.item_id = " + itemID + " AND ic.author_id <> ?))"
+		viewArgs = append(viewArgs, v.AuthorID, v.AuthorID)
 		branches = append(branches, "("+clause+")")
 		args = append(args, viewArgs...)
 	}

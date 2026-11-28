@@ -273,3 +273,131 @@ func TestInboxScopeExcludesOrphanFeeds(t *testing.T) {
 		t.Fatalf("favorites should still show an orphan-feed item: %v", got)
 	}
 }
+
+// TestCollectionAggregatorHidesClaimedItems covers the aggregator rule inside
+// collections: a collection whose member author is an aggregator shows only that
+// author's unclaimed items, and the counts agree with the list. Adding the
+// claiming author to the collection brings the claimed post back through its
+// view.
+func TestCollectionAggregatorHidesClaimedItems(t *testing.T) {
+	s := newTestStore(t)
+	u := mustUser(t, s, "alice")
+
+	agg, err := s.Authors.Create(u.ID, "r/sub", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	poster, err := s.Authors.Create(u.ID, "u/sam", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SavedViews.Create(u.ID, SavedView{
+		AuthorID: poster.ID, Title: "sam", Filters: []string{"tag:show:u/sam"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Authors.SetAggregator(u.ID, agg.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	f, err := s.Feeds.Create(u.ID, agg.ID, "sub", "https://example.dev/sub.xml", "", "", 900)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Items.Upsert(f.ID, Item{GUID: "sam", Title: "sam post", Link: "https://x/sam", Categories: []string{"u/sam"}, PublishedAt: daysAgo(10), FetchedAt: db.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Items.Upsert(f.ID, Item{GUID: "other", Title: "other post", Link: "https://x/other", Categories: []string{"u/other"}, PublishedAt: daysAgo(10), FetchedAt: db.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Claims.RebuildAll(u.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	c, err := s.Collections.Create(u.ID, "c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Collections.AddAuthor(u.ID, c.ID, agg.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	views := func() []ViewFilter {
+		t.Helper()
+		stored, err := s.SavedViews.ListByCollection(u.ID, c.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := make([]ViewFilter, 0, len(stored))
+		for _, v := range stored {
+			if vf := savedViewFilter(v, ""); !viewFilterEmpty(vf) {
+				out = append(out, vf)
+			}
+		}
+		return out
+	}
+	titles := func() []string {
+		t.Helper()
+		items, err := s.Items.List(u.ID, ItemFilter{CollectionID: c.ID, CollectionViews: views()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := make([]string, 0, len(items))
+		for _, it := range items {
+			out = append(out, it.Title)
+		}
+		return out
+	}
+	counts := func() (int, int) {
+		t.Helper()
+		unread, err := s.Items.CountFiltered(u.ID, ItemFilter{CollectionID: c.ID, CollectionViews: views(), UnreadOnly: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		read, err := s.Items.CountFiltered(u.ID, ItemFilter{CollectionID: c.ID, CollectionViews: views(), ReadOnly: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return unread, read
+	}
+
+	if got := titles(); len(got) != 1 || got[0] != "other post" {
+		t.Fatalf("aggregator-only collection = %v, want [other post]", got)
+	}
+	if unread, read := counts(); unread != 1 || read != 0 {
+		t.Fatalf("aggregator-only counts = %d unread, %d read; want 1, 0", unread, read)
+	}
+	byAuthor, err := s.Collections.CountsByAuthor(u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := byAuthor[c.ID]; got.Unread != 1 || got.Read != 0 {
+		t.Fatalf("CountsByAuthor = %+v, want 1 unread, 0 read", got)
+	}
+	if n, err := s.Items.CountUnreadCollection(u.ID, c.ID); err != nil || n != 1 {
+		t.Fatalf("CountUnreadCollection = %d, %v; want 1", n, err)
+	}
+	cats, err := s.Items.ListCategories(u.ID, ItemFilter{CollectionID: c.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cats) != 1 || cats[0].Category != "u/other" {
+		t.Fatalf("collection tags = %+v, want [u/other]", cats)
+	}
+
+	if err := s.Collections.AddAuthor(u.ID, c.ID, poster.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := titles(); len(got) != 2 {
+		t.Fatalf("collection with the claiming author = %v, want both posts", got)
+	}
+	if unread, read := counts(); unread != 2 || read != 0 {
+		t.Fatalf("collection counts = %d unread, %d read; want 2, 0", unread, read)
+	}
+	scoped, err := s.Collections.CountsByScope(u.ID, []CollectionScope{{CollectionID: c.ID, Views: views()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := scoped[c.ID]; got.Unread != 2 || got.Read != 0 {
+		t.Fatalf("CountsByScope = %+v, want 2 unread, 0 read", got)
+	}
+}
