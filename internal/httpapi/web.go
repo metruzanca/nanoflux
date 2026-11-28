@@ -165,11 +165,18 @@ type authorForm struct {
 }
 
 type authorsData struct {
-	Rows       []authorRow
-	Form       authorForm
-	Links      []store.AuthorLink   // edit page: the author's external links, editable
-	Feeds      []feedRow            // edit page: the author's feeds, shown as a UX assist
-	AvatarCard authorAvatarCardData // edit page avatar cache card
+	Rows []authorRow
+	// InboxUnread is the unique unread total across author inboxes, the same
+	// number the topbar shows. Per-author rows are per-slice and may sum to a
+	// different number.
+	InboxUnread int
+	// OrphanFeedCount is how many feeds the author delete will remove because no
+	// other author selects them.
+	OrphanFeedCount int
+	Form            authorForm
+	Links           []store.AuthorLink   // edit page: the author's external links, editable
+	Feeds           []feedRow            // edit page: the author's feeds, shown as a UX assist
+	AvatarCard      authorAvatarCardData // edit page avatar cache card
 	// FeedChoices/FeedIDs back the author's feed membership picker.
 	FeedChoices []comboItem
 	FeedIDs     []string
@@ -522,7 +529,9 @@ func cursorID(r *http.Request, sort itemSort) int64 {
 
 func (s *Server) itemsReadAll(w http.ResponseWriter, r *http.Request) {
 	u, _ := auth.UserFrom(r)
-	if err := s.store.Items.MarkAllRead(u.ID, 0); err != nil {
+	// /unread is the author inbox; orphan-feed items are library-only and must
+	// not be marked read by the inbox action.
+	if _, err := s.store.Items.MarkAllReadFiltered(u.ID, store.ItemFilter{UnreadOnly: true, InboxOnly: true}); err != nil {
 		log.Error("mark all read", "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
@@ -2199,7 +2208,9 @@ func (s *Server) authors(w http.ResponseWriter, r *http.Request) {
 		}
 		return rows[i].Name < rows[j].Name
 	})
-	web.Render(w, r, basePage("authors", u, authorsPage(u, authorsData{Rows: rows})))
+	web.Render(w, r, basePage("authors", u, authorsPage(u, authorsData{
+		Rows: rows, InboxUnread: navCountsFrom(r.Context()).Unread,
+	})))
 }
 
 // authorRows returns the author index's rows. Feed and view counts and the
@@ -2932,6 +2943,7 @@ func (s *Server) authorEdit(w http.ResponseWriter, r *http.Request) {
 	allCollections, _ := s.store.Collections.List(u.ID)
 	collectionIDs, _ := s.store.Collections.CollectionIDsForAuthor(u.ID, a.ID)
 	allFeeds, _ := s.store.Feeds.ListWithUnread(u.ID)
+	orphanFeeds, _ := s.store.Feeds.OrphanedByAuthor(u.ID, a.ID)
 	feedChoices := make([]comboItem, 0, len(allFeeds))
 	for _, f := range allFeeds {
 		feedChoices = append(feedChoices, comboItem{Value: strconv.FormatInt(f.ID, 10), Label: f.Title})
@@ -2962,6 +2974,7 @@ func (s *Server) authorEdit(w http.ResponseWriter, r *http.Request) {
 		CollectionOptions:   nonAutoCollections(allCollections),
 		FeedChoices:         feedChoices,
 		FeedIDs:             feedIDs,
+		OrphanFeedCount:     len(orphanFeeds),
 	})))
 }
 
@@ -3374,11 +3387,28 @@ func (s *Server) authorDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.clearAuthorAvatar(r.Context(), a)
+	// Feeds that only this author selected disappear with it. Shared feeds stay
+	// in the library. Collect them before the delete so pre-existing orphan
+	// feeds are not swept up.
+	orphans, err := s.store.Feeds.OrphanedByAuthor(u.ID, id)
+	if err != nil {
+		log.Error("list feeds orphaned by author delete", "author_id", id, "err", err)
+	}
 	if err := s.store.Authors.Delete(u.ID, id); err != nil {
 		log.Error("delete author", "err", err)
 		http.Error(w, "delete failed", http.StatusInternalServerError)
 		return
 	}
+	var cacheKeys []string
+	for _, f := range orphans {
+		keys, err := s.store.Feeds.Delete(u.ID, f.ID)
+		if err != nil {
+			log.Error("delete orphaned feed", "author_id", id, "feed_id", f.ID, "err", err)
+			continue
+		}
+		cacheKeys = append(cacheKeys, keys...)
+	}
+	s.purgeObjects(r.Context(), cacheKeys)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 

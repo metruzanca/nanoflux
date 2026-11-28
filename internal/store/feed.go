@@ -329,6 +329,44 @@ func (s *FeedStore) SetRank(userID, id int64, rank int) error {
 	return nil
 }
 
+// OrphanedByAuthor returns the feeds whose only member author is authorID.
+// Deleting that author should delete these feeds, not leave them as library
+// rows; a feed shared with another author is not returned.
+func (s *FeedStore) OrphanedByAuthor(userID, authorID int64) ([]Feed, error) {
+	rows, err := s.db.QueryContext(context.Background(), `
+		SELECT f.id, f.user_id, f.title, f.feed_url, f.home_url, f.description,
+		       f.etag, f.last_modified, f.last_polled_at, f.last_error, f.next_page_url,
+		       f.poll_interval_sec, f.poll_interval_auto, f.last_item_at, f.next_poll_at,
+		       f.next_poll_scheduled, f.plugin_name, f.disabled_reason, f.enabled,
+		       f.is_system, f.rank, f.cache_images, f.created_at
+		FROM feeds f
+		JOIN author_feeds af ON af.feed_id = f.id
+		WHERE af.author_id = ? AND f.user_id = ? AND f.is_system = 0
+		  AND NOT EXISTS (
+		    SELECT 1 FROM author_feeds af2
+		    WHERE af2.feed_id = f.id AND af2.author_id <> ?)
+		ORDER BY f.title`, authorID, userID, authorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Feed
+	for rows.Next() {
+		var f sqlcgen.Feed
+		if err := rows.Scan(&f.ID, &f.UserID, &f.Title, &f.FeedUrl, &f.HomeUrl, &f.Description,
+			&f.Etag, &f.LastModified, &f.LastPolledAt, &f.LastError, &f.NextPageUrl,
+			&f.PollIntervalSec, &f.PollIntervalAuto, &f.LastItemAt, &f.NextPollAt,
+			&f.NextPollScheduled, &f.PluginName, &f.DisabledReason, &f.Enabled,
+			&f.IsSystem, &f.Rank, &f.CacheImages, &f.CreatedAt); err != nil {
+			return nil, err
+		}
+		feed := toFeed(f)
+		feed.AuthorID = authorID
+		out = append(out, feed)
+	}
+	return out, rows.Err()
+}
+
 // SetAuthor replaces a feed's author memberships with a single author. Kept as
 // the compatibility form of SetAuthors for callers that still move one feed to
 // one author; author id 0 leaves the feed in the library unassigned.

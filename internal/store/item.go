@@ -265,6 +265,10 @@ type ItemFilter struct {
 	// The feed library's own page uses it so /feeds/{id} shows every item in
 	// the feed, regardless of which authors filter it out.
 	Library bool
+	// InboxOnly reads the author-inbox scope: member-feed slices plus claiming
+	// authors' items, without feeds no author selected. The topbar and /unread
+	// use it; favorites, lists and /feeds stay on the library scope.
+	InboxOnly bool
 	// Views extend the scope with OR branches. With AuthorID set they are added
 	// to the author's own feeds; without AuthorID they are the whole scope.
 	Views []ViewFilter
@@ -509,7 +513,7 @@ func (s *ItemStore) ListPage(userID int64, f ItemFilter) ([]ItemWithFeed, bool, 
 	// author) cannot express. The momentum sort needs a window count over that
 	// same filtered set, so it always uses the dynamic query too. sqlc owns the
 	// rest of the list paths.
-	if f.Library || f.AuthorID != 0 || f.UnclaimedOnly || f.Momentum || len(f.Tags) > 0 || len(f.ExcludeTags) > 0 || f.ExcludeFeedID != 0 ||
+	if f.InboxOnly || f.Library || f.AuthorID != 0 || f.UnclaimedOnly || f.Momentum || len(f.Tags) > 0 || len(f.ExcludeTags) > 0 || f.ExcludeFeedID != 0 ||
 		len(f.TagGroups) > 0 || len(f.FeedGroups) > 0 || len(f.AuthorGroups) > 0 || len(f.TimeGroups) > 0 ||
 		len(f.Views) > 0 || len(f.CollectionViews) > 0 {
 		return s.listPageTagged(userID, f, limit)
@@ -805,6 +809,9 @@ func (s *ItemStore) listPageTagged(userID int64, f ItemFilter, limit int) ([]Ite
 // owned by another author), and a view follows its assigned author. Every other
 // read uses the author-filtered visible_items view.
 func (f ItemFilter) itemSource() string {
+	if f.InboxOnly {
+		return "inbox_items"
+	}
 	if f.Library || f.AuthorID != 0 || f.UnclaimedOnly || len(f.Views) > 0 || len(f.CollectionViews) > 0 {
 		return "items"
 	}

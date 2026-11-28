@@ -295,6 +295,93 @@ OR EXISTS (
       AND NOT EXISTS (SELECT 1 FROM author_feeds af2 WHERE af2.feed_id = mf.feed_id)
 );
 
+-- inbox_items is the author-inbox read scope: the union of member-feed slices
+-- (with each author's rules) plus items claimed by a claiming author. It omits
+-- the library residual, so feeds no author selected do not count toward the
+-- topbar or /unread. Favorites, lists and /feeds still use visible_items.
+CREATE VIEW inbox_items AS
+SELECT i.*
+FROM items i
+WHERE EXISTS (
+    SELECT 1 FROM item_feeds mf
+    JOIN author_feeds af ON af.feed_id = mf.feed_id
+    WHERE mf.item_id = i.id
+      AND NOT EXISTS (
+        SELECT 1 FROM author_filter_rules r
+        WHERE r.author_id = af.author_id AND r.action = 'hide'
+          AND (
+            CASE r.kind
+              WHEN 'tag' THEN CASE r.combine
+                WHEN 'all' THEN
+                  (SELECT COUNT(DISTINCT ic.category) FROM item_categories ic
+                     JOIN author_filter_values v ON v.rule_id = r.id AND v.value = ic.category
+                    WHERE ic.item_id = i.id)
+                  = (SELECT COUNT(*) FROM author_filter_values v2 WHERE v2.rule_id = r.id)
+                ELSE EXISTS (SELECT 1 FROM item_categories ic
+                     JOIN author_filter_values v ON v.rule_id = r.id AND v.value = ic.category
+                    WHERE ic.item_id = i.id)
+              END
+              WHEN 'feed' THEN CASE r.combine
+                WHEN 'all' THEN
+                  (SELECT COUNT(DISTINCT mf2.feed_id) FROM item_feeds mf2
+                     JOIN author_feeds af2 ON af2.feed_id = mf2.feed_id AND af2.author_id = r.author_id
+                     JOIN author_filter_values v ON v.rule_id = r.id AND v.value = CAST(mf2.feed_id AS TEXT)
+                    WHERE mf2.item_id = i.id)
+                  = (SELECT COUNT(*) FROM author_filter_values v2 WHERE v2.rule_id = r.id)
+                ELSE EXISTS (SELECT 1 FROM item_feeds mf2
+                     JOIN author_feeds af2 ON af2.feed_id = mf2.feed_id AND af2.author_id = r.author_id
+                     JOIN author_filter_values v ON v.rule_id = r.id AND v.value = CAST(mf2.feed_id AS TEXT)
+                    WHERE mf2.item_id = i.id)
+              END
+              WHEN 'author' THEN EXISTS (SELECT 1 FROM item_feeds mfa
+                   JOIN author_feeds afa ON afa.feed_id = mfa.feed_id
+                   JOIN author_filter_values v ON v.rule_id = r.id AND v.value = CAST(afa.author_id AS TEXT)
+                  WHERE mfa.item_id = i.id)
+              ELSE 0
+            END
+          )
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM author_filter_rules r
+        WHERE r.author_id = af.author_id AND r.action = 'show'
+          AND NOT (
+            CASE r.kind
+              WHEN 'tag' THEN CASE r.combine
+                WHEN 'all' THEN
+                  (SELECT COUNT(DISTINCT ic.category) FROM item_categories ic
+                     JOIN author_filter_values v ON v.rule_id = r.id AND v.value = ic.category
+                    WHERE ic.item_id = i.id)
+                  = (SELECT COUNT(*) FROM author_filter_values v2 WHERE v2.rule_id = r.id)
+                ELSE EXISTS (SELECT 1 FROM item_categories ic
+                     JOIN author_filter_values v ON v.rule_id = r.id AND v.value = ic.category
+                    WHERE ic.item_id = i.id)
+              END
+              WHEN 'feed' THEN CASE r.combine
+                WHEN 'all' THEN
+                  (SELECT COUNT(DISTINCT mf2.feed_id) FROM item_feeds mf2
+                     JOIN author_feeds af2 ON af2.feed_id = mf2.feed_id AND af2.author_id = r.author_id
+                     JOIN author_filter_values v ON v.rule_id = r.id AND v.value = CAST(mf2.feed_id AS TEXT)
+                    WHERE mf2.item_id = i.id)
+                  = (SELECT COUNT(*) FROM author_filter_values v2 WHERE v2.rule_id = r.id)
+                ELSE EXISTS (SELECT 1 FROM item_feeds mf2
+                     JOIN author_feeds af2 ON af2.feed_id = mf2.feed_id AND af2.author_id = r.author_id
+                     JOIN author_filter_values v ON v.rule_id = r.id AND v.value = CAST(mf2.feed_id AS TEXT)
+                    WHERE mf2.item_id = i.id)
+              END
+              WHEN 'author' THEN EXISTS (SELECT 1 FROM item_feeds mfa
+                   JOIN author_feeds afa ON afa.feed_id = mfa.feed_id
+                   JOIN author_filter_values v ON v.rule_id = r.id AND v.value = CAST(afa.author_id AS TEXT)
+                  WHERE mfa.item_id = i.id)
+              ELSE 0
+            END
+          )
+      )
+)
+OR EXISTS (
+    SELECT 1 FROM item_claims ic
+    WHERE ic.item_id = i.id
+);
+
 -- Collections are simple groups of authors (schemaV68). A collection's item
 -- scope is the union of its member authors' pages, so adding an author brings
 -- that author's feeds and views.

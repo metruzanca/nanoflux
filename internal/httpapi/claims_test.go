@@ -117,3 +117,58 @@ func TestAuthorFeedMembershipEndpoint(t *testing.T) {
 		t.Fatalf("feed one should stay on A")
 	}
 }
+
+// TestInboxUnreadExcludesOrphanFeeds covers the HTTP side: the topbar and
+// /unread use author inboxes, while /feeds/{id} and mark-all stay library-aware.
+func TestInboxUnreadExcludesOrphanFeeds(t *testing.T) {
+	s, h := newTestServer(t)
+	cookie := sessionCookie(t, h)
+	u, _ := s.store.Users.ByUsername("alice")
+	a, _ := s.store.Authors.Create(u.ID, "A", "", "")
+	memberFeed, _ := s.store.Feeds.Create(u.ID, a.ID, "Member", "https://m.dev/feed", "", "", 900)
+	orphanFeed, _ := s.store.Feeds.Create(u.ID, 0, "Library", "https://o.dev/feed", "", "", 900)
+	if _, err := s.store.Items.Upsert(memberFeed.ID, store.Item{GUID: "member", Title: "member post", Link: "https://x/member", FetchedAt: db.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.store.Items.Upsert(orphanFeed.ID, store.Item{GUID: "orphan", Title: "orphan post", Link: "https://x/orphan", FetchedAt: db.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	s.navCounts.ttl = 0
+	s.authorUnread.ttl = 0
+
+	body := doGet(h, "/authors", cookie).Body.String()
+	if !strings.Contains(body, `id="nav-unread-count" class="nav-count">(1)`) {
+		t.Fatalf("topbar should count only the inbox item: %s", body)
+	}
+	if !strings.Contains(body, "1 unread across authors") {
+		t.Fatalf("author index should show the unique inbox total: %s", body)
+	}
+
+	unread := doGet(h, "/unread", cookie).Body.String()
+	if !strings.Contains(unread, "member post") || strings.Contains(unread, "orphan post") {
+		t.Fatalf("/unread should show only the inbox item: %s", unread)
+	}
+	feedPage := doGet(h, "/feeds/"+itoa(orphanFeed.ID), cookie).Body.String()
+	if !strings.Contains(feedPage, "orphan post") {
+		t.Fatalf("/feeds/{id} should still show the orphan feed item: %s", feedPage)
+	}
+
+	rr := doForm(h, http.MethodPost, "/items/read-all", nil, cookie)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("mark all read: %d %s", rr.Code, rr.Body.String())
+	}
+	items, _ := s.store.Items.List(u.ID, store.ItemFilter{})
+	for _, it := range items {
+		got, _ := s.store.Items.ByID(u.ID, it.ID)
+		switch it.Title {
+		case "member post":
+			if !got.Read {
+				t.Fatalf("inbox item should be marked read")
+			}
+		case "orphan post":
+			if got.Read {
+				t.Fatalf("orphan-feed item must not be marked read by /unread mark-all")
+			}
+		}
+	}
+}

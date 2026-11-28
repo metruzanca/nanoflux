@@ -284,13 +284,15 @@ func (s *Server) renderUnread(w http.ResponseWriter, r *http.Request) {
 	u, _ := auth.UserFrom(r)
 	sort := sortsUnread.coerce(itemSortOf(r))
 	filters := filtersFromRequest(r)
-	items, more, _ := s.store.Items.ListPage(u.ID, scopedFilter("unread", sort, cursorID(r, sort), 0, 0, filters, u.Timezone))
-	unread, _ := s.store.Items.CountUnread(u.ID, 0)
+	listFilter := scopedFilter("unread", sort, cursorID(r, sort), 0, 0, filters, u.Timezone)
+	listFilter.InboxOnly = true
+	items, more, _ := s.store.Items.ListPage(u.ID, listFilter)
+	unread, _ := s.store.Items.CountFiltered(u.ID, store.ItemFilter{UnreadOnly: true, InboxOnly: true})
 	base := filters.appendFilters("/items?sort=" + sort.param())
 	// /unread is the global filter view, so its pickers span every feed. Tags
 	// are the user's unread tags, most-used first; the combobox filters the full
 	// list client-side as the user types.
-	cats, _ := s.store.Items.ListUserCategories(u.ID, true)
+	cats, _ := s.store.Items.ListCategoriesFilter(u.ID, store.ItemFilter{UnreadOnly: true, InboxOnly: true})
 	feeds, _ := s.store.Feeds.ListWithUnread(u.ID)
 	titles := make(map[int64]string, len(feeds))
 	for _, f := range feeds {
@@ -305,7 +307,9 @@ func (s *Server) renderUnread(w http.ResponseWriter, r *http.Request) {
 	filters = filterAuthorNames(filterFeedTitles(filters, titles), authorNames)
 	filtered := 0
 	if len(filters) > 0 {
-		filtered, _ = s.store.Items.CountFiltered(u.ID, scopedFilter("unread", sortNewest, 0, 0, 0, filters, u.Timezone))
+		filteredFilter := scopedFilter("unread", sortNewest, 0, 0, 0, filters, u.Timezone)
+		filteredFilter.InboxOnly = true
+		filtered, _ = s.store.Items.CountFiltered(u.ID, filteredFilter)
 	}
 	web.Render(w, r, basePage("unread", u, homePage(homeData{
 		Unread: withTZ(u.Timezone, items), UnreadCount: unread, Sort: sort,

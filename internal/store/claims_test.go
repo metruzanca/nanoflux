@@ -180,3 +180,96 @@ func TestFindByURLAttachesExistingFeed(t *testing.T) {
 		}
 	}
 }
+
+// TestInboxScopeExcludesOrphanFeeds guards the split between the author inbox
+// and the library: orphan-feed items stay in visible_items and favorites, but
+// not in the topbar/unread scope. Claimed view items are part of the inbox.
+func TestInboxScopeExcludesOrphanFeeds(t *testing.T) {
+	s := newTestStore(t)
+	u := mustUser(t, s, "alice")
+	a, _ := s.Authors.Create(u.ID, "A", "", "")
+	poster, _ := s.Authors.Create(u.ID, "u/sam", "", "")
+	if _, err := s.SavedViews.Create(u.ID, SavedView{
+		AuthorID: poster.ID, Title: "sam", Filters: []string{"tag:show:u/sam"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	memberFeed, _ := s.Feeds.Create(u.ID, a.ID, "member", "https://m.dev/feed", "", "", 900)
+	orphanFeed, _ := s.Feeds.Create(u.ID, 0, "orphan", "https://o.dev/feed", "", "", 900)
+	mustUpsert := func(feedID int64, guid, title string, cats ...string) {
+		t.Helper()
+		if _, err := s.Items.Upsert(feedID, Item{GUID: guid, Title: title, Link: "https://x/" + guid, Categories: cats, FetchedAt: db.Now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustUpsert(memberFeed.ID, "member", "member post")
+	mustUpsert(orphanFeed.ID, "orphan", "orphan post")
+	mustUpsert(orphanFeed.ID, "claimed", "claimed post", "u/sam")
+	if _, err := s.Claims.RebuildAll(u.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	titles := func(items []ItemWithFeed) []string {
+		out := make([]string, 0, len(items))
+		for _, it := range items {
+			out = append(out, it.Title)
+		}
+		return out
+	}
+	contains := func(got []string, want string) bool {
+		for _, v := range got {
+			if v == want {
+				return true
+			}
+		}
+		return false
+	}
+
+	inbox, err := s.Items.List(u.ID, ItemFilter{InboxOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inboxTitles := titles(inbox)
+	if !contains(inboxTitles, "member post") || !contains(inboxTitles, "claimed post") {
+		t.Fatalf("inbox should include member and claimed posts: %v", inboxTitles)
+	}
+	if contains(inboxTitles, "orphan post") {
+		t.Fatalf("inbox must exclude a feed no author selected: %v", inboxTitles)
+	}
+	if n, err := s.Items.CountFiltered(u.ID, ItemFilter{UnreadOnly: true, InboxOnly: true}); err != nil || n != 2 {
+		t.Fatalf("inbox unread = %d, %v; want 2", n, err)
+	}
+	if n, _ := s.Items.CountUnread(u.ID, 0); n != 3 {
+		t.Fatalf("library unread = %d; want 3", n)
+	}
+
+	// Library scope still sees the orphan post.
+	library, err := s.Items.List(u.ID, ItemFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := titles(library); !contains(got, "orphan post") {
+		t.Fatalf("library scope should include the orphan post: %v", got)
+	}
+
+	// Favoriting an orphan item must keep it visible on the library path.
+	var orphanID int64
+	for _, it := range library {
+		if it.Title == "orphan post" {
+			orphanID = it.ID
+		}
+	}
+	if orphanID == 0 {
+		t.Fatal("missing orphan post")
+	}
+	if err := s.Items.SetFavorite(u.ID, orphanID, true); err != nil {
+		t.Fatal(err)
+	}
+	favs, err := s.Items.List(u.ID, ItemFilter{FavoritesOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := titles(favs); !contains(got, "orphan post") {
+		t.Fatalf("favorites should still show an orphan-feed item: %v", got)
+	}
+}

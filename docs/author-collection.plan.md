@@ -1,6 +1,6 @@
 # Feeds are a library, authors select them
 
-Status: 2026-11-25. Implemented in schemaV71. This replaces the earlier
+Status: 2026-11-28. Implemented in schemaV71 and V72. This replaces the earlier
 owner-pointer model (`feeds.author_id`).
 
 ## Model
@@ -24,9 +24,22 @@ An author's page scope is the union of:
 
 A collection is the union of its member authors' scopes.
 
-The global read scope (`visible_items`) is the union of every author's
-**member-feed** slice plus items on feeds no author selected. Saved views stay
-author-page lenses and do not widen the global scope.
+The library read scope (`visible_items`) is the union of every author's
+**member-feed** slice plus items on feeds no author selected. Saved views do not
+widen it. Favorites, bookmarks, history, custom lists and `/feeds` read this
+scope.
+
+The author-inbox read scope (`inbox_items`, schemaV72) is the union of every
+author's member-feed slice plus items claimed by a claiming author. It excludes
+feeds no author selected. The topbar unread badge and `/unread` read this scope.
+`ItemFilter.InboxOnly` switches a query to it.
+
+The two scopes answer different questions:
+
+- `visible_items` is the library: every item the user can still reach, including
+  feeds left over from a deleted author.
+- `inbox_items` is what the author pages show. Orphan feeds do not inflate the
+  topbar, and a view-only claiming author still contributes its claimed items.
 
 ## Claims and aggregators
 
@@ -82,14 +95,23 @@ reuses an existing author by name and attaches existing feeds.
 - The feed editor's change-author action adds another author; it never removes
   the existing membership.
 - `/feeds` is the library, `/feeds/{id}` its raw item list.
+- `/authors` shows one unique inbox unread total in its header. Per-author rows
+  are per-slice counts: an item shared by two authors counts twice there and
+  once in the header.
+- Deleting an author deletes the feeds that no other author selects, through
+  `FeedStore.Delete`, so items are re-homed when possible and cached media is
+  purged. Shared feeds stay. Existing orphan feeds are left in the library and
+  do not count in the inbox.
 
 ## Invariants
 
 - `author_feeds` never includes the system feed or system author.
-- Deleting an author removes only its memberships; feeds and items survive.
-- `visible_items` is `SELECT i.*`, so any new `items` column requires recreating
-  the view in the same migration.
-- `visible_items` and `authorRulesVisibleSQL` must stay in sync.
+- Deleting an author removes its memberships and deletes feeds no other author
+  selects. Shared feeds and their items survive, and pre-existing orphan feeds
+  are never swept up by an unrelated author delete.
+- `visible_items` and `inbox_items` are both `SELECT i.*`, so any new `items`
+  column requires recreating both in the same migration.
+- Both views and `authorRulesVisibleSQL` must stay in sync.
 - The author and collection count caches remain TTL-only; do not add
   invalidation hooks for read toggles or rule edits.
 - Claims are derived; never treat `item_claims` as the source of truth.
@@ -102,3 +124,5 @@ reuses an existing author by name and attaches existing feeds.
   migration, not a read-path rewrite.
 - Applying an aggregator's unclaimed-only rule inside collections. It is an
   author-page display rule today.
+- Removing existing orphan feeds. They stay in `/feeds` by choice and are
+  excluded from the inbox.

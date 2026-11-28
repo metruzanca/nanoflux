@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/metruzanca/nanoflux/internal/auth"
+	"github.com/metruzanca/nanoflux/internal/store"
 )
 
 // navCountsTTL is how long a user's nav totals are reused. The badges may lag a
@@ -109,7 +110,9 @@ func navCountsFrom(ctx context.Context) navCounts {
 // the author index can reuse it (see navCountsEntry.byAuthor).
 func (s *Server) computeNavCounts(userID int64) (navCounts, map[int64]int) {
 	var c navCounts
-	if n, err := s.store.Items.CountUnread(userID, 0); err == nil {
+	// The topbar is the author inbox, not the whole library: feeds no author
+	// selected stay in /feeds and do not inflate the badge.
+	if n, err := s.store.Items.CountFiltered(userID, store.ItemFilter{UnreadOnly: true, InboxOnly: true}); err == nil {
 		c.Unread = n
 	}
 	counts, err := s.store.Items.UnreadCountsByAuthor(userID)

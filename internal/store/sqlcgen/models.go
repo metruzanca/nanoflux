@@ -90,6 +90,31 @@ type Feed struct {
 	CreatedAt         string         `json:"created_at"`
 }
 
+type InboxItem struct {
+	ID             int64          `json:"id"`
+	FeedID         int64          `json:"feed_id"`
+	UserID         int64          `json:"user_id"`
+	Guid           string         `json:"guid"`
+	DedupKey       string         `json:"dedup_key"`
+	CrossKey       string         `json:"cross_key"`
+	Title          string         `json:"title"`
+	Link           string         `json:"link"`
+	Summary        string         `json:"summary"`
+	Content        string         `json:"content"`
+	Categories     string         `json:"categories"`
+	DurationSec    sql.NullInt64  `json:"duration_sec"`
+	ImageUrl       sql.NullString `json:"image_url"`
+	ImageCacheKey  sql.NullString `json:"image_cache_key"`
+	ImageCacheSize int64          `json:"image_cache_size"`
+	PublishedAt    sql.NullString `json:"published_at"`
+	FetchedAt      string         `json:"fetched_at"`
+	Read           int64          `json:"read"`
+	ReadAt         sql.NullString `json:"read_at"`
+	Favorite       int64          `json:"favorite"`
+	Bookmark       int64          `json:"bookmark"`
+	UnprotectedAt  sql.NullString `json:"unprotected_at"`
+}
+
 type Item struct {
 	ID             int64          `json:"id"`
 	FeedID         int64          `json:"feed_id"`

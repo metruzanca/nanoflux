@@ -16,6 +16,7 @@ templ authorsPage(u store.User, d authorsData) {
 			<button type="button" data-action="addFeed">+ add feed</button>
 		</div>
 	</div>
+	<p class="muted small">{ strconv.Itoa(d.InboxUnread) } unread across authors</p>
 	@AuthorsList(d.Rows)
 	if len(d.Rows) == 0 {
 		<p class="muted">paste a site or feed url and nanoflux will find the feed, creating an author for it when needed.</p>
@@ -146,7 +147,7 @@ templ authorEditPage(u store.User, d authorsData) {
 		}
 	</div>
 	<div class="stack delete-form">
-		<button type="button" class="danger" data-post-action={ "/authors/" + strconv.FormatInt(d.Form.ID, 10) + "/delete" } data-confirm={ "delete author " + d.Form.Name + "? their feeds stay in the library." }>{ "delete author " + d.Form.Name }</button>
+		<button type="button" class="danger" data-post-action={ "/authors/" + strconv.FormatInt(d.Form.ID, 10) + "/delete" } data-confirm={ deleteAuthorConfirm(d) }>{ "delete author " + d.Form.Name }</button>
 	</div>
 }
 
@@ -566,4 +567,14 @@ templ authorStats(s store.AuthorItemStats, feedCount int, frequency, tz string) 
 			}
 		</div>
 	}
+}
+
+// deleteAuthorConfirm states what an author delete removes: shared feeds stay
+// in the library, but feeds only this author selected are deleted with it.
+func deleteAuthorConfirm(d authorsData) string {
+	if d.OrphanFeedCount > 0 {
+		return "delete author " + d.Form.Name + "? this also deletes " +
+			strconv.Itoa(d.OrphanFeedCount) + " feed(s) that no other author uses, including their items."
+	}
+	return "delete author " + d.Form.Name + "? their feeds stay in the library."
 }

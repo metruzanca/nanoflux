@@ -45,23 +45,37 @@ func TestFeedLibraryAndUnassignedFeed(t *testing.T) {
 
 // TestAuthorDeleteUnassignsFeeds covers the library lifecycle: deleting an
 // author keeps their feeds and items, showing them as unassigned.
-func TestAuthorDeleteUnassignsFeeds(t *testing.T) {
+func TestAuthorDeleteRemovesOrphanFeeds(t *testing.T) {
 	s, h := newTestServer(t)
 	cookie := sessionCookie(t, h)
 	u, _ := s.store.Users.ByUsername("alice")
 	a, _ := s.store.Authors.Create(u.ID, "Metru", "", "")
-	f, _ := s.store.Feeds.Create(u.ID, a.ID, "Blog", "https://b.dev/rss.xml", "", "", 900)
-	s.store.Items.Upsert(f.ID, store.Item{GUID: "g", Title: "Post", Link: "https://b.dev/1", FetchedAt: db.Now()})
+	b, _ := s.store.Authors.Create(u.ID, "Other", "", "")
+
+	// A feed only this author selected, and one shared with another author.
+	unique, _ := s.store.Feeds.Create(u.ID, a.ID, "Blog", "https://b.dev/rss.xml", "", "", 900)
+	shared, _ := s.store.Feeds.Create(u.ID, b.ID, "Shared", "https://s.dev/rss.xml", "", "", 900)
+	if err := s.store.Feeds.AddAuthor(u.ID, shared.ID, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	// A feed that was already orphaned before this delete must survive.
+	preexisting, _ := s.store.Feeds.Create(u.ID, 0, "Library", "https://l.dev/rss.xml", "", "", 900)
+	s.store.Items.Upsert(unique.ID, store.Item{GUID: "g", Title: "Post", Link: "https://b.dev/1", FetchedAt: db.Now()})
 
 	rr := doForm(h, "POST", "/authors/"+itoa(a.ID)+"/delete", nil, cookie)
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("delete author: %d %s", rr.Code, rr.Body.String())
 	}
-	got, err := s.store.Feeds.ByID(u.ID, f.ID)
-	if err != nil || got.AuthorID != 0 {
-		t.Fatalf("feed should survive unassigned: %+v %v", got, err)
+	if _, err := s.store.Feeds.ByID(u.ID, unique.ID); err == nil {
+		t.Fatalf("the author's unique feed should have been deleted")
 	}
-	if n, _ := s.store.Items.CountUnread(u.ID, f.ID); n != 1 {
-		t.Fatalf("feed items should survive, got %d unread", n)
+	if got, err := s.store.Feeds.ByID(u.ID, shared.ID); err != nil || !s.store.Feeds.IsAuthorOfFeed(u.ID, shared.ID, b.ID) {
+		t.Fatalf("shared feed should survive for the other author: %+v %v", got, err)
+	}
+	if _, err := s.store.Feeds.ByID(u.ID, preexisting.ID); err != nil {
+		t.Fatalf("a pre-existing orphan feed must not be swept up: %v", err)
+	}
+	if n, _ := s.store.Items.CountUnread(u.ID, unique.ID); n != 0 {
+		t.Fatalf("deleted feed items should be gone, got %d unread", n)
 	}
 }

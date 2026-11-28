@@ -98,12 +98,13 @@ func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) apiUnreadCount(w http.ResponseWriter, r *http.Request) {
 	u, _ := auth.UserFrom(r)
-	n, err := s.store.Items.CountUnread(u.ID, 0)
+	n, err := s.store.Items.CountFiltered(u.ID, store.ItemFilter{UnreadOnly: true, InboxOnly: true})
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal error"})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]int{"count": n})
+	library, _ := s.store.Items.CountUnread(u.ID, 0)
+	writeJSON(w, http.StatusOK, map[string]int{"count": n, "library_count": library})
 }
 
 func (s *Server) apiItems(w http.ResponseWriter, r *http.Request) {

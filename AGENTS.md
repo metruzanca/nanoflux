@@ -36,6 +36,19 @@ authors, each with its own rules, views, auto-read and auto-delete windows.
 - `authors.is_aggregator` (default 0) marks an aggregator: it does not claim its
   items and hides items claimed by other authors. `item_claims` is derived and
   rebuildable (`nanoflux claims rebuild`).
+- **Two read scopes.** `visible_items` is the library: member-feed slices plus
+  feeds no author selected. Favorites, bookmarks, history, custom lists and
+  `/feeds` use it. `inbox_items` (schemaV72) is the author inbox: member-feed
+  slices plus claiming authors' `item_claims`, without the orphan-feed
+  residual. The topbar unread badge and `/unread` use it through
+  `ItemFilter.InboxOnly`; `/search` stays the library browser.
+- `/authors` shows one unique inbox unread total in its header. Per-author rows
+  are per-slice and can sum to a different number; do not treat the row sum as
+  the global total.
+- **Author delete deletes feeds no other author selects**, through
+  `FeedStore.Delete`, so cross-feed items are re-homed and cached media is
+  purged. Shared feeds stay. Pre-existing orphan feeds are left in the library;
+  do not sweep them up on an unrelated author delete.
 - Any text below that still describes a feed "owner author" or tells you to join
   `feeds.author_id` predates schemaV71; use membership instead.
 
@@ -627,9 +640,11 @@ removes an existing author. The picker excludes authors already on the feed, and
 a successful save returns an empty `200` so the dialog closes.
 
 A feed is a library row. It has **no member authors** when `author_feeds` has no
-row for it: it still polls and appears in the global lists, `/feeds`, `/domains`
-and its own `/feeds/{id}` page, but on no author page or collection. Deleting an
-author removes only its memberships; the feeds survive for every other author.
+row for it: it still polls, appears in `/feeds`, `/domains`, its own
+`/feeds/{id}` page, favorites, bookmarks, history and lists, but it does not
+count in the topbar or `/unread` and is on no author page or collection.
+Deleting an author deletes the feeds no other author selects; feeds shared with
+another author survive. Existing orphan feeds are left alone.
 
 - `GET /feeds` is the feed library, `GET /feeds/{id}` its item list, and
   `GET /feeds/{id}/edit` the standalone editor (the author edit page embeds the
