@@ -49,6 +49,40 @@ func (s *CollectionStore) CountsByAuthor(userID int64) (map[int64]CollectionCoun
 	return out, rows.Err()
 }
 
+// CountsByClaims returns the view-only contribution of claiming member authors:
+// claimed items that are not already in the collection's member-feed union. Add
+// these counts to CountsByAuthor. The member-feed union is evaluated with the
+// same rules and aggregator subtraction as the collection list, so the two sets
+// are disjoint and the sum is the collection's distinct unread/read totals.
+func (s *CollectionStore) CountsByClaims(userID int64) (map[int64]CollectionCounts, error) {
+	out := make(map[int64]CollectionCounts)
+	rows, err := s.db.QueryContext(context.Background(), `
+		SELECT ca.collection_id,
+		       COUNT(DISTINCT CASE WHEN i.read = 0 THEN ic.item_id END) AS unread,
+		       COUNT(DISTINCT CASE WHEN i.read = 1 THEN ic.item_id END) AS read
+		FROM collection_authors ca
+		JOIN collections c ON c.id = ca.collection_id AND c.user_id = ?
+		JOIN authors a ON a.id = ca.author_id AND a.is_aggregator = 0
+		JOIN item_claims ic ON ic.author_id = ca.author_id
+		JOIN items i ON i.id = ic.item_id
+		WHERE i.user_id = ?
+		  AND NOT `+collectionMemberFeedExistsSQL("ic.item_id", "ca.collection_id")+`
+		GROUP BY ca.collection_id`, userID, userID)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var collectionID int64
+		var c CollectionCounts
+		if err := rows.Scan(&collectionID, &c.Unread, &c.Read); err != nil {
+			return out, err
+		}
+		out[collectionID] = c
+	}
+	return out, rows.Err()
+}
+
 // CollectionScope is one collection's count scope: its member authors' feeds
 // plus the views of those authors. It mirrors
 // ItemFilter{CollectionID, CollectionViews}.

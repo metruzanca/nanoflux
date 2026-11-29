@@ -313,9 +313,9 @@ the derived `item_claims` table, not one scoped query per view-bearing author.
 
 ## Collections index counts are cached
 
-`/collections` is allowed to show approximate unread/read numbers: computing them
-costs a scan per collection scope, plus a scoped query per view-bearing
-collection.
+`/collections` is allowed to show approximate unread/read numbers. The index
+uses the same claim-backed optimization as `/authors`: one member-feed scan plus
+a claim-only delta, not a full scope per view-bearing collection.
 
 Collections group **authors** (schemaV68), not feeds. A collection's item scope
 is the union of its member authors' pages: their member feeds plus their views.
@@ -330,10 +330,18 @@ feed library by registrable domain as a derived page.
   carry a time filter.
 - `collectionRows` keeps the structural fields live (`ListForIndex`: name,
   author count), so only `Unread`/`Read` lag.
-- `computeCollectionCounts` is the slow path: `CountsByAuthor` (one grouped
-  `visible_items` scan through `collection_authors`), then
-  `ListByCollectionAll` + `CountsByScope` (one `UNION ALL`, one branch per
-  view-bearing collection) merged on top.
+- `computeCollectionCounts` starts with `CountsByAuthor` (one grouped scan
+  through `collection_authors`, with each member author's rules and aggregator
+  subtraction). It adds `CountsByClaims`, the claiming member authors' items
+  that are not already in the collection's member-feed union. The two sets are
+  disjoint, so the sum is the collection's distinct counts.
+- `CountsByScope` remains only as a fallback for a collection with an
+  **aggregator** author that has a view. Aggregators do not claim, so those views
+  are not in `item_claims`; those rare collections still use the full per-scope
+  query. Collections without aggregator views never touch it.
+- The member-feed branch is built by `collectionMemberFeedExistsSQL`, shared by
+  `collectionScopeClause` and `CountsByClaims`, so the list and index counts
+  cannot drift.
 - Rendering is write-free: `/domains` derives its groups from
   `Feeds.ListWithUnread`, and there is no auto/no-collection sync to run.
 - Tests that mutate items or membership and re-render `/collections` must expire

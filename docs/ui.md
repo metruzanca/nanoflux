@@ -25,6 +25,18 @@ Every delete control (feed, author, reading list, collection, saved view) is a `
 
 htmx actions inside a panel (refetch, refresh now, load older) carry `hx-params="none"` so clicking them does not submit the panel form.
 
+## Topbar and mobile menu
+
+The topbar center holds unread, search, authors and collections. The user menu
+holds history, favorites, bookmarks, feeds, domains, lists, stats, admin and
+settings.
+
+On mobile the whole nav collapses behind the hamburger. The expanded panel starts
+with a mobile-only favorites and bookmarks button row, then the center links,
+then the add menu and user menu. The user-menu favorites and bookmarks entries
+carry `mobile-menu-duplicate` and are hidden under 720px so they appear once, as
+the top buttons.
+
 ## Appearance
 
 Per-user display preferences live in the settings "appearance" card and are

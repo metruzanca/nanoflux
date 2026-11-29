@@ -106,6 +106,8 @@ a.external::after {
   min-width: 0;
   flex-wrap: nowrap;
 }
+/* Mobile-only favorites/bookmarks row inside the hamburger. */
+.top-nav-mobile-actions { display: none; }
 .hamburger { grid-column: 3; justify-self: end; }
 /* Unread badges in the nav: a darker gray than the link text so the count
    reads as secondary metadata rather than another nav item. */
@@ -1596,6 +1598,18 @@ details.feeds-section summary:hover { color: var(--accent); }
     max-height: calc(100dvh - 4rem);
     overflow-y: auto;
   }
+
+  .top-nav-mobile-actions {
+    display: flex;
+    gap: 0.5rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .top-nav-mobile-actions .button {
+    flex: 1;
+    text-align: center;
+  }
+  .top nav .user-menu-pop a.mobile-menu-duplicate { display: none; }
 
   .top-nav-center,
   .top-nav-right {

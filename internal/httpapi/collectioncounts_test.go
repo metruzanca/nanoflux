@@ -115,3 +115,90 @@ func TestCollectionsIndexCountsIncludeMemberViews(t *testing.T) {
 		t.Fatalf("collection card should count the member author and the view: %s", card)
 	}
 }
+
+// TestCollectionsIndexCountsIncludeViewOnlyClaims covers the claims delta: a
+// member author's view matches an item in a feed no collection member selects,
+// so CountsByAuthor misses it and CountsByClaims must add it.
+func TestCollectionsIndexCountsIncludeViewOnlyClaims(t *testing.T) {
+	s, h := newTestServer(t)
+	cookie := sessionCookie(t, h)
+	u, _ := s.store.Users.ByUsername("alice")
+	member, _ := s.store.Authors.Create(u.ID, "Member", "", "")
+	other, _ := s.store.Authors.Create(u.ID, "Other", "", "")
+	memberFeed, _ := s.store.Feeds.Create(u.ID, member.ID, "Blog", "https://scope.dev/rss.xml", "", "", 900)
+	elsewhere, _ := s.store.Feeds.Create(u.ID, other.ID, "Elsewhere", "https://elsewhere.dev/rss.xml", "", "", 900)
+	c, _ := s.store.Collections.Create(u.ID, "Dev")
+	if err := s.store.Collections.AddAuthor(u.ID, c.ID, member.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.store.Items.Upsert(memberFeed.ID, store.Item{GUID: "own", Title: "Own", Link: "https://scope.dev/own", FetchedAt: db.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.store.Items.Upsert(elsewhere.ID, store.Item{
+		GUID: "tagged", Title: "Tagged", Link: "https://elsewhere.dev/tagged",
+		Categories: []string{"u/example-poster"}, FetchedAt: db.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.store.SavedViews.Create(u.ID, store.SavedView{
+		AuthorID: member.ID,
+		Title:    "Example",
+		Filters:  []string{"tag:show:u/example-poster"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// The view was created through the store directly, so refresh the derived
+	// claims the way the HTTP handler does.
+	if _, err := s.store.Claims.RebuildAuthor(u.ID, member.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	card := collectionCard(doGet(h, "/collections", cookie).Body.String(), c.ID)
+	if !strings.Contains(card, "2 unread") {
+		t.Fatalf("collection card should include the view-only claim: %s", card)
+	}
+}
+
+// TestCollectionsIndexCountsFallbackForAggregatorViews covers the rare exact
+// path: an aggregator member's view can match an unclaimed item outside the
+// collection's member feeds. Aggregators do not claim, so the fast claims delta
+// misses it and the index falls back to the full collection scope.
+func TestCollectionsIndexCountsFallbackForAggregatorViews(t *testing.T) {
+	s, h := newTestServer(t)
+	cookie := sessionCookie(t, h)
+	u, _ := s.store.Users.ByUsername("alice")
+	agg, _ := s.store.Authors.Create(u.ID, "Aggregator", "", "")
+	if err := s.store.Authors.SetAggregator(u.ID, agg.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	feed, _ := s.store.Feeds.Create(u.ID, agg.ID, "Blog", "https://agg.dev/rss.xml", "", "", 900)
+	orphan, _ := s.store.Feeds.Create(u.ID, 0, "Library", "https://library.dev/rss.xml", "", "", 900)
+	c, _ := s.store.Collections.Create(u.ID, "Dev")
+	if err := s.store.Collections.AddAuthor(u.ID, c.ID, agg.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.store.Items.Upsert(feed.ID, store.Item{GUID: "own", Title: "Own", Link: "https://agg.dev/own", FetchedAt: db.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.store.Items.Upsert(orphan.ID, store.Item{
+		GUID: "special", Title: "Special", Link: "https://library.dev/special",
+		Categories: []string{"u/special"}, FetchedAt: db.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.store.SavedViews.Create(u.ID, store.SavedView{
+		AuthorID: agg.ID,
+		Title:    "Special",
+		Filters:  []string{"tag:show:u/special"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.store.Claims.RebuildAll(u.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	card := collectionCard(doGet(h, "/collections", cookie).Body.String(), c.ID)
+	if !strings.Contains(card, "2 unread") {
+		t.Fatalf("aggregator view fallback should count the unclaimed item: %s", card)
+	}
+}

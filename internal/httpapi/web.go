@@ -3452,23 +3452,51 @@ func (s *Server) collectionRows(userID int64, tz string) []store.CollectionWithC
 	return rows
 }
 
-// computeCollectionCounts is the slow path behind collectionRows: member-author
-// counts for every collection in one grouped scan, then one UNION ALL for the
-// collections whose member authors also carry saved views. Both read the same
-// user's items, so the numbers agree with the collection pages.
+// computeCollectionCounts builds the collections index's item counts. It starts
+// with the member-feed scan, adds the claim-only delta for claiming member
+// authors, and falls back to the full per-collection scope only when an
+// aggregator member carries a view (aggregators do not claim, so those views are
+// not in item_claims).
 func (s *Server) computeCollectionCounts(userID int64, tz string) map[int64]store.CollectionCounts {
 	counts, err := s.store.Collections.CountsByAuthor(userID)
 	if err != nil || counts == nil {
 		counts = map[int64]store.CollectionCounts{}
 	}
+	if claims, err := s.store.Collections.CountsByClaims(userID); err == nil {
+		for id, c := range claims {
+			base := counts[id]
+			base.Unread += c.Unread
+			base.Read += c.Read
+			counts[id] = base
+		}
+	}
 	byCollection, _ := s.store.SavedViews.ListByCollectionAll(userID)
 	if len(byCollection) == 0 {
 		return counts
 	}
+	authors, _ := s.store.Authors.List(userID)
+	aggregators := make(map[int64]bool, len(authors))
+	for _, a := range authors {
+		if a.IsAggregator {
+			aggregators[a.ID] = true
+		}
+	}
+	fallback := make(map[int64][]store.SavedView)
+	for collectionID, views := range byCollection {
+		for _, v := range views {
+			if aggregators[v.AuthorID] {
+				fallback[collectionID] = views
+				break
+			}
+		}
+	}
+	if len(fallback) == 0 {
+		return counts
+	}
 	titles := s.savedViewFeedTitles(userID)
 	names := s.savedViewAuthorNames(userID)
-	scopes := make([]store.CollectionScope, 0, len(byCollection))
-	for collectionID, views := range byCollection {
+	scopes := make([]store.CollectionScope, 0, len(fallback))
+	for collectionID, views := range fallback {
 		predicates := make([]store.ViewFilter, 0, len(views))
 		for _, v := range views {
 			filters := savedViewFiltersWithTitles(filtersFromParams(v.Filters), titles, names)

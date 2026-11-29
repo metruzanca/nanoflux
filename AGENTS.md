@@ -88,6 +88,10 @@ This file holds rules and traps only. How a feature works belongs in `docs/`.
 - The `/authors` and `/collections` index counts are **TTL-only** caches. Do not
   add invalidation hooks; the accepted staleness is deliberate. Tests that
   mutate items and re-render those pages must expire the caches.
+- The collections index counts are `CountsByAuthor` plus `CountsByClaims`. Keep
+  `CountsByScope` only for a collection with an aggregator author that has a
+  view; do not reintroduce a scope per ordinary view-bearing collection. The
+  shared member-feed branch is `collectionMemberFeedExistsSQL`.
 - A collection shows only what its member authors' own pages show. An aggregator
   member contributes its unclaimed items and hides items claimed by another
   author, so the collection scope subtracts claims per member author. That rule

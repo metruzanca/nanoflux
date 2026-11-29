@@ -373,6 +373,11 @@ func TestCollectionAggregatorHidesClaimedItems(t *testing.T) {
 	if got := byAuthor[c.ID]; got.Unread != 1 || got.Read != 0 {
 		t.Fatalf("CountsByAuthor = %+v, want 1 unread, 0 read", got)
 	}
+	if claims, err := s.Collections.CountsByClaims(u.ID); err != nil {
+		t.Fatal(err)
+	} else if got := claims[c.ID]; got.Unread != 0 || got.Read != 0 {
+		t.Fatalf("CountsByClaims without the claiming member = %+v, want 0", got)
+	}
 	if n, err := s.Items.CountUnreadCollection(u.ID, c.ID); err != nil || n != 1 {
 		t.Fatalf("CountUnreadCollection = %d, %v; want 1", n, err)
 	}
@@ -399,5 +404,20 @@ func TestCollectionAggregatorHidesClaimedItems(t *testing.T) {
 	}
 	if got := scoped[c.ID]; got.Unread != 2 || got.Read != 0 {
 		t.Fatalf("CountsByScope = %+v, want 2 unread, 0 read", got)
+	}
+	// The fast index path is base + claim-only delta.
+	byAuthor, err = s.Collections.CountsByAuthor(u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims, err := s.Collections.CountsByClaims(u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := byAuthor[c.ID]
+	got.Unread += claims[c.ID].Unread
+	got.Read += claims[c.ID].Read
+	if got.Unread != 2 || got.Read != 0 {
+		t.Fatalf("base+claims = %+v, want 2 unread, 0 read", got)
 	}
 }

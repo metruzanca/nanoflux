@@ -59,6 +59,10 @@ templ topbar(u store.User) {
 		if u.ID != 0 {
 			{{ nc := navCountsFrom(ctx) }}
 			<nav id="top-nav">
+				<div class="top-nav-mobile-actions">
+					<a class="button" href="/favorites">favorites</a>
+					<a class="button" href="/bookmarks">bookmarks</a>
+				</div>
 				<div class="top-nav-center">
 					if !u.HideUnreadNav {
 						<a id="nav-unread" href="/unread">
@@ -75,10 +79,7 @@ templ topbar(u store.User) {
 							<span id="nav-authors-count" class="nav-count">({ nc.AuthorsWithUnread })</span>
 						}
 					</a>
-					<a href="/feeds">feeds</a>
-					<a href="/domains">domains</a>
 					<a href="/collections">collections</a>
-					<a href="/lists">lists</a>
 				</div>
 				<div class="top-nav-right">
 					<div class="add-menu">
@@ -113,8 +114,11 @@ templ topbar(u store.User) {
 								</a>
 							}
 							<a href="/read" role="menuitem">history</a>
-							<a href="/favorites" role="menuitem">favorites</a>
-							<a href="/bookmarks" role="menuitem">bookmarks</a>
+							<a href="/favorites" role="menuitem" class="mobile-menu-duplicate">favorites</a>
+							<a href="/bookmarks" role="menuitem" class="mobile-menu-duplicate">bookmarks</a>
+							<a href="/feeds" role="menuitem">feeds</a>
+							<a href="/domains" role="menuitem">domains</a>
+							<a href="/lists" role="menuitem">lists</a>
 							<a href="/stats" role="menuitem">stats</a>
 							if u.IsAdmin {
 								<a href="/admin" role="menuitem">admin</a>

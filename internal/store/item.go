@@ -973,18 +973,25 @@ func authorScopeClauseWith(itemID, timeExpr string, authorID int64, views []View
 // an aggregator's branch subtracts items claimed by another author. itemID is
 // the item-id expression of the caller's query; timeExpr is its item-time
 // expression.
+// collectionMemberFeedExistsSQL reports whether itemExpr is in a feed selected
+// by one of collectionExpr's member authors, with that author's rules applied
+// and an aggregator's claimed items subtracted. It is the one member-feed branch
+// shared by the dynamic collection scope and CountsByClaims.
+func collectionMemberFeedExistsSQL(itemExpr, collectionExpr string) string {
+	return "EXISTS (SELECT 1 FROM item_feeds mf" +
+		" JOIN author_feeds af ON af.feed_id = mf.feed_id" +
+		" JOIN collection_authors ca ON ca.author_id = af.author_id" +
+		" JOIN authors a ON a.id = af.author_id" +
+		" WHERE mf.item_id = " + itemExpr + " AND ca.collection_id = " + collectionExpr +
+		" AND (" + authorRulesVisibleSQL(itemExpr, "af.author_id") + ")" +
+		" AND (a.is_aggregator = 0 OR NOT EXISTS (SELECT 1 FROM item_claims ic WHERE ic.item_id = " + itemExpr + " AND ic.author_id <> af.author_id)))"
+}
+
 func collectionScopeClause(itemID, timeExpr string, collectionID int64, views []ViewFilter) (string, []any) {
 	var branches []string
 	var args []any
 	if collectionID != 0 {
-		branch := "EXISTS (SELECT 1 FROM item_feeds mf" +
-			" JOIN author_feeds af ON af.feed_id = mf.feed_id" +
-			" JOIN collection_authors ca ON ca.author_id = af.author_id" +
-			" JOIN authors a ON a.id = af.author_id" +
-			" WHERE mf.item_id = " + itemID + " AND ca.collection_id = ?" +
-			" AND (" + authorRulesVisibleSQL(itemID, "af.author_id") + ")" +
-			" AND (a.is_aggregator = 0 OR NOT EXISTS (SELECT 1 FROM item_claims ic WHERE ic.item_id = " + itemID + " AND ic.author_id <> af.author_id)))"
-		branches = append(branches, branch)
+		branches = append(branches, collectionMemberFeedExistsSQL(itemID, "?"))
 		args = append(args, collectionID)
 	}
 	for _, v := range views {

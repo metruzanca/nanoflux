@@ -172,6 +172,19 @@ func BenchmarkCountsByAuthor(b *testing.B) {
 	}
 }
 
+func BenchmarkCountsByClaims(b *testing.B) {
+	s, userID, _ := benchmarkCollections(b, 20, 1000, 10)
+	if _, err := s.Claims.RebuildAll(userID); err != nil {
+		b.Fatal(err)
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := s.Collections.CountsByClaims(userID); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkListForIndex(b *testing.B) {
 	s, userID, _ := benchmarkCollections(b, 20, 1000, 10)
 	b.ResetTimer()

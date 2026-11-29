@@ -3080,3 +3080,38 @@ func TestDisplayPrefAnotherAccount(t *testing.T) {
 		t.Fatalf("/unread should render the saved grid mode: %s", got)
 	}
 }
+
+func TestTopNavMovesLibraryLinksIntoUserMenu(t *testing.T) {
+	_, h := newTestServer(t)
+	cookie := sessionCookie(t, h)
+	body := doGet(h, "/authors", cookie).Body.String()
+
+	center := body[strings.Index(body, `class="top-nav-center"`):]
+	center = center[:strings.Index(center, "</div>")]
+	for _, href := range []string{`href="/feeds"`, `href="/domains"`, `href="/lists"`} {
+		if strings.Contains(center, href) {
+			t.Fatalf("top-nav-center should not contain %s: %s", href, center)
+		}
+	}
+	menu := body[strings.Index(body, `id="user-menu"`):]
+	menu = menu[:strings.Index(menu, "</div>")]
+	for _, want := range []string{
+		`href="/feeds" role="menuitem"`,
+		`href="/domains" role="menuitem"`,
+		`href="/lists" role="menuitem"`,
+	} {
+		if !strings.Contains(menu, want) {
+			t.Fatalf("user menu missing %q: %s", want, menu)
+		}
+	}
+	for _, want := range []string{
+		`class="top-nav-mobile-actions"`,
+		`href="/favorites"`,
+		`href="/bookmarks"`,
+		`class="mobile-menu-duplicate"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("mobile nav missing %q", want)
+		}
+	}
+}
