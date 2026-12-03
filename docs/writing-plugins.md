@@ -11,7 +11,8 @@ host-owned rate limiting, why go-plugin).
 
 The default integrations (YouTube, Bluesky, Patreon, Reddit, Kill the
 Newsletter, Instagram) are also plugin executables, each in its own module under
-`plugins/<name>/`; none are compiled into the host. `examples/plugin-render` and `examples/plugin-enrich`
+`plugins/<name>/`; none are compiled into the host. The generic
+`plugins/static-scraper` module is bundled in this repo. `examples/plugin-render` and `examples/plugin-enrich`
 are minimal single-capability examples (view-time `Render` and ingest-time
 `Enrich`); `examples/plugin-fetch` is the test fixture used by the host's gRPC
 tests.

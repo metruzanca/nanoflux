@@ -5,7 +5,8 @@
 /dist/
 /data/
 /backups/
-/plugins/
+/plugins/*
+!/plugins/static-scraper/
 /examples/*/plugin-*
 *.db
 *.db-wal

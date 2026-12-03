@@ -215,9 +215,10 @@ share sheet can add a feed or save a page.
 ## Plugins
 
 nanoflux's site integrations are external plugins: small executables dropped
-into the plugin directory. None are compiled into the server. The default site
-plugins live in their own repositories and are pulled in as git submodules;
-`make plugins` builds them.
+into the plugin directory. None are compiled into the server. Most default site
+plugins live in their own repositories and are pulled in as git submodules; the
+generic `static-scraper` plugin is bundled in this repo. `make plugins` builds
+them all.
 
 See [`docs/writing-plugins.md`](docs/writing-plugins.md) to write your own.
 
