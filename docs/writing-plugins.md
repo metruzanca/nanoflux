@@ -484,7 +484,9 @@ func (p *AppC) Configure(values map[string]string) {
 }
 ```
 
-`Kind` is `text` (default), `url`, `password`, or `bool`. A `password` value is
+`Kind` is `text` (default), `textarea`, `url`, `password`, or `bool`. A
+`textarea` renders a multi-line box for a long or structured value such as a
+JSON ruleset. A `password` value is
 a write-only secret (an API token or session cookie): the admin form shows only
 whether a value is set (never the value), and a blank submit leaves the stored
 one unchanged, so a secret survives a save. It renders as a plain token input

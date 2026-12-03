@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -32,6 +33,7 @@ func (*fakeConfigurable) Settings() []pluginapi.SettingField {
 	return []pluginapi.SettingField{
 		{Name: "on_flag", Label: "on flag", Kind: "bool"},
 		{Name: "base_url", Label: "base", Kind: "url"},
+		{Name: "rules", Label: "rules", Kind: "textarea"},
 	}
 }
 func (f *fakeConfigurable) Configure(v map[string]string) { f.configured = v }
@@ -78,6 +80,48 @@ func TestAdminPluginBoolSetting(t *testing.T) {
 	}
 	if got := boolSettingChecked(t, s, "on_flag"); got {
 		t.Fatal("form should report the toggle unchecked")
+	}
+}
+
+// TestAdminPluginTextareaSetting asserts a textarea setting keeps multi-line
+// JSON, reaches Configure unchanged, and renders as a textarea rather than a
+// single-line input.
+func TestAdminPluginTextareaSetting(t *testing.T) {
+	s, _ := newTestServer(t)
+	fp := &fakeConfigurable{}
+	reg := plugin.NewRegistry()
+	reg.RegisterExternal(fp)
+	s.plugins = reg
+
+	rules := "{\n  \"sites\": [\n    {\"domain\": \"example.com\"}\n  ]\n}"
+	form := url.Values{
+		"setting_on_flag":  {"0"},
+		"setting_base_url": {"https://x"},
+		"setting_rules":    {rules},
+	}
+	req := httptest.NewRequest(http.MethodPost, "/admin/plugins/fakecfg/settings", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.SetPathValue("name", "fakecfg")
+	rr := httptest.NewRecorder()
+	s.adminSavePluginSettings(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("save: status %d", rr.Code)
+	}
+	if got := s.store.Settings.PluginSettings("fakecfg", []string{"rules"})["rules"]; got != rules {
+		t.Fatalf("stored rules = %q, want %q", got, rules)
+	}
+	if got := fp.configured["rules"]; got != rules {
+		t.Fatalf("Configure rules = %q, want %q", got, rules)
+	}
+
+	row := adminPluginRow{Name: "fakecfg", Settings: s.adminPluginSettings("fakecfg")}
+	var buf bytes.Buffer
+	if err := adminPluginSettingsForm(row).Render(context.Background(), &buf); err != nil {
+		t.Fatalf("render settings form: %v", err)
+	}
+	out := buf.String()
+	if !strings.Contains(out, "<textarea") || !strings.Contains(out, "&#34;sites&#34;") {
+		t.Fatalf("textarea not rendered with its value: %s", out)
 	}
 }
 

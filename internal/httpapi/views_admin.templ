@@ -132,6 +132,8 @@ templ adminPluginSettingsForm(r adminPluginRow) {
 					}
 				} else if s.Kind == "url" {
 					<input type="url" name={ "setting_" + s.Name } value={ s.Value } placeholder={ s.Placeholder } required?={ s.Required } { pluginSettingAttrs()... }/>
+				} else if s.Kind == "textarea" {
+					<textarea name={ "setting_" + s.Name } placeholder={ s.Placeholder } required?={ s.Required } rows="10" { pluginSettingAttrs()... }>{ s.Value }</textarea>
 				} else if s.Kind == "bool" {
 					<input type="checkbox" name={ "setting_" + s.Name } value="1" checked?={ s.Checked }/>
 				} else {

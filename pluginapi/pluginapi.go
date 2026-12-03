@@ -784,7 +784,9 @@ type SettingField struct {
 	Name string
 	// Label is the human label shown in the form.
 	Label string
-	// Kind hints the widget: "text" (default), "password", "url", or "bool".
+	// Kind hints the widget: "text" (default), "textarea", "password", "url",
+	// or "bool". A "textarea" renders a multi-line text box, for a structured
+	// or long value such as a JSON ruleset.
 	// A "password" value is a write-only secret (an API token or session
 	// cookie) in the UI and is never rendered back. It renders as a plain
 	// token input, not an HTML password field, so password managers do not
