@@ -195,9 +195,10 @@ A plugin can declare admin-editable configuration (a service base URL, API
 tokens, session cookies) instead of reading env vars or a sidecar config file.
 
 - `pluginapi.Configurable` (`Settings() []SettingField`, `Configure(values)`),
-  advertised by `Meta.HasSettings`. `SettingField.Kind` is `text`,
-  `password` (write-only), `url`, or `bool` (a checkbox, delivered to `Configure`
-  as `"1"`/`"0"`). Added in APIVersion 0.5; `bool` is a later additive kind.
+  advertised by `Meta.HasSettings`. `SettingField.Kind` is `text`, `textarea`
+  (a multi-line box), `password` (write-only), `url`, or `bool` (a checkbox,
+  delivered to `Configure` as `"1"`/`"0"`). Added in APIVersion 0.5; `bool` and
+  `textarea` are later additive kinds.
 - **Delivery is a push.** `plugin.ConfigureAll` (called in `Setup`, before
   `ReconcileFeeds`) reads each configurable plugin's stored values and calls
   `Configure`, and the admin save handler re-pushes after a write. Push is what

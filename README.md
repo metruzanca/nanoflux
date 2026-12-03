@@ -50,7 +50,9 @@ plugin API is not stable yet.
 - **No custom CSS or JavaScript.** The customization surface is bounded presets
   on purpose.
 - **No core scraper or readability pass.** A plugin can enrich an item body,
-  but there is no per-feed CSS-selector scraper in the core.
+  but there is no per-feed CSS-selector scraper in the core. The bundled
+  `static-scraper` plugin covers server-rendered listing pages with per-domain
+  CSS selectors.
 - **No full-text search yet.** It was removed on purpose and will return when
   the shape is clear.
 - **No email verification, self-service password reset, 2FA, or OIDC.** After
