@@ -153,6 +153,8 @@ func TestAuthorEditAutoSaveLayout(t *testing.T) {
 		`hx-trigger="change delay:600ms, submit"`,
 		`id="author-auto-read-card"`,
 		`class="card author-auto-read-card"`,
+		`id="author-collections-card"`,
+		`class="card author-collections-card"`,
 		`hx-post="/authors/` + itoa(a.ID) + `/auto-read"`,
 		`>apply</button>`,
 		`id="author-filter-card"`,

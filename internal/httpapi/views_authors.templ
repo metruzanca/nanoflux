@@ -214,7 +214,7 @@ templ authorAvatarCard(d authorAvatarCardData) {
 // Collections group authors, so this is where a feed joins a collection.
 templ authorCollectionsCard(d authorsData) {
 	{{ action := "/authors/" + strconv.FormatInt(d.Form.ID, 10) + "/collections" }}
-	<details id="author-collections-card" class="card" open?={ len(d.CollectionIDs) > 0 }>
+	<details id="author-collections-card" class="card author-collections-card" open?={ len(d.CollectionIDs) > 0 }>
 		<summary>
 			<h2>collections</h2>
 			if len(d.CollectionIDs) > 0 {

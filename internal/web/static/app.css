@@ -610,10 +610,11 @@ div.stats strong { font-size: 1.1rem; }
 .author-items { margin-top: 1.5rem; }
 /* The author edit page's combined feed and view panels. */
 .author-sources { margin-top: 1.5rem; }
-/* The always-on filters card and the auto-read card collapse like a source
-   panel. */
+/* The always-on filters card, the auto-read card and the collections card
+   collapse like a source panel. */
 .author-filter-card > summary,
-.author-auto-read-card > summary {
+.author-auto-read-card > summary,
+.author-collections-card > summary {
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -621,13 +622,17 @@ div.stats strong { font-size: 1.1rem; }
   list-style: none;
 }
 .author-filter-card > summary::-webkit-details-marker,
-.author-auto-read-card > summary::-webkit-details-marker { display: none; }
+.author-auto-read-card > summary::-webkit-details-marker,
+.author-collections-card > summary::-webkit-details-marker { display: none; }
 .author-filter-card > summary::after,
-.author-auto-read-card > summary::after { content: "▸"; margin-left: auto; color: var(--muted); }
+.author-auto-read-card > summary::after,
+.author-collections-card > summary::after { content: "▸"; margin-left: auto; color: var(--muted); }
 .author-filter-card[open] > summary::after,
-.author-auto-read-card[open] > summary::after { content: "▾"; }
+.author-auto-read-card[open] > summary::after,
+.author-collections-card[open] > summary::after { content: "▾"; }
 .author-filter-card > summary h2,
-.author-auto-read-card > summary h2 { margin: 0; }
+.author-auto-read-card > summary h2,
+.author-collections-card > summary h2 { margin: 0; }
 /* The author card's feed list is a collapsible section. */
 .author-feeds > summary { cursor: pointer; color: var(--fg); font-weight: 600; }
 .author-feeds > summary:hover { color: var(--accent); }

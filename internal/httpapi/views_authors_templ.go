@@ -941,7 +941,7 @@ func authorCollectionsCard(d authorsData) templ.Component {
 		}
 		ctx = templ.ClearChildren(ctx)
 		action := "/authors/" + strconv.FormatInt(d.Form.ID, 10) + "/collections"
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 69, "<details id=\"author-collections-card\" class=\"card\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 69, "<details id=\"author-collections-card\" class=\"card author-collections-card\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
